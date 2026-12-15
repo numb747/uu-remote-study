@@ -66,23 +66,31 @@ type hub struct {
 	seq    int64
 	recent []appEvent
 	subs   map[chan appEvent]bool
+	onLine func(ch, line string, at int64)
 }
 
 func (h *hub) pub(ch string) func(string) {
 	return func(line string) {
 		if strings.HasPrefix(line, "@PROGRESS ") { // 进度每 500ms 一行，不留在记录里，只推
 			h.send(ch, line, false)
+			if h.onLine != nil {
+				h.onLine(ch, line, time.Now().UnixMilli())
+			}
 			return
 		}
-		h.send(ch, line, true)
+		at := h.send(ch, line, true)
+		if h.onLine != nil {
+			h.onLine(ch, line, at)
+		}
 	}
 }
 
-func (h *hub) send(ch, line string, keep bool) {
+func (h *hub) send(ch, line string, keep bool) int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.seq++
-	e := appEvent{Seq: h.seq, At: time.Now().UnixMilli(), Ch: ch, Line: line}
+	at := time.Now().UnixMilli()
+	e := appEvent{Seq: h.seq, At: at, Ch: ch, Line: line}
 	if keep {
 		h.recent = append(h.recent, e)
 		if len(h.recent) > 200 {
@@ -95,6 +103,7 @@ func (h *hub) send(ch, line string, keep bool) {
 		default: // 网页卡住了就丢，别拖住传输
 		}
 	}
+	return at
 }
 
 func (h *hub) subscribe() (chan appEvent, []appEvent, func()) {
@@ -168,7 +177,7 @@ func cmdApp(o opts, noBrowser bool) error {
 	if err := writeJSON(appInfoPath(cfg), info); err != nil {
 		return withReason(rsnLocal, err)
 	}
-	a := &app{o: o, cfg: cfg, info: info, h: &hub{subs: map[chan appEvent]bool{}}, picks: map[string]*pick{}}
+	a := newApp(o, cfg, info)
 	toastLaunch = info.url() // Windows：点通知打开网页（notify_windows.go）
 	// 常驻接收：和 p2pcp serve 一样，进度推给网页
 	ro := o
@@ -186,11 +195,22 @@ func cmdApp(o opts, noBrowser bool) error {
 	return srv.Serve(ln)
 }
 
+func newApp(o opts, cfg string, info appInfo) *app {
+	recs := newRecordStore(cfg)
+	h := &hub{subs: map[chan appEvent]bool{}}
+	tr := newRecordTracker(recs, func(ch, line string, keep bool) {
+		h.send(ch, line, keep)
+	})
+	h.onLine = tr.onLine
+	return &app{o: o, cfg: cfg, info: info, h: h, recs: recs, picks: map[string]*pick{}}
+}
+
 type app struct {
 	o     opts
 	cfg   string
 	info  appInfo
 	h     *hub
+	recs  *recordStore
 	sends atomic.Int64
 
 	pickMu sync.Mutex
@@ -222,6 +242,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/cancel", a.cancel)
 	mux.HandleFunc("POST /api/pick", a.pick)
 	mux.HandleFunc("POST /api/unpick", a.unpick)
+	mux.HandleFunc("POST /api/open", a.openPath)
+	mux.HandleFunc("POST /api/records/clear", a.clearRecords)
 	mux.HandleFunc("POST /api/quit", a.quit)
 	mux.HandleFunc("POST /api/autostart", a.autostart)
 	mux.HandleFunc("POST /api/me", a.rename)
@@ -328,7 +350,7 @@ func (a *app) state(w http.ResponseWriter, r *http.Request) {
 		"me":      map[string]string{"name": id.Name, "id": deviceID(id.pub())},
 		"friends": fs, "invites": len(liveInvites(b.Invites)),
 		"upload": loadSettings(a.cfg).uploadOn(), "version": version, "out": a.o.out,
-		"events": recent, "picks": a.livePicks(), "os": runtime.GOOS, "autostart": autostartJSON(),
+		"events": recent, "records": a.recs.list(), "picks": a.livePicks(), "os": runtime.GOOS, "autostart": autostartJSON(),
 	})
 }
 
@@ -565,6 +587,39 @@ func (a *app) dropPick(id string) {
 	a.pickMu.Lock()
 	delete(a.picks, id)
 	a.pickMu.Unlock()
+}
+
+func (a *app) openPath(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := readBody(r, &req); err != nil {
+		httpFail(w, err)
+		return
+	}
+	target, isDir, err := resolveOpenTarget(a.o.out, req.Path)
+	if err != nil {
+		if errors.Is(err, errOpenForbidden) {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		httpFail(w, err)
+		return
+	}
+	if err := openInFileManager(target, isDir); err != nil {
+		httpFail(w, err)
+		return
+	}
+	writeJSONResp(w, map[string]any{"ok": true, "opened": target})
+}
+
+func (a *app) clearRecords(w http.ResponseWriter, r *http.Request) {
+	if err := a.recs.clear(); err != nil {
+		httpFail(w, withReason(rsnLocal, err))
+		return
+	}
+	a.h.send("", "@RECORDS_CLEARED", false)
+	writeJSONResp(w, map[string]bool{"ok": true})
 }
 
 // livePicks：还没过期的，先来的在前；过期的顺手删掉

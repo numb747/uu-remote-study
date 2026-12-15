@@ -172,7 +172,7 @@ func appendHistory(r histRec) {
 
 // check 输出 @CHECK 机器行
 func (r *reporter) check(rec histRec) {
-	if r == nil || !r.machine {
+	if r == nil || (!r.machine && r.sink == nil) {
 		return
 	}
 	b, _ := json.Marshal(rec)

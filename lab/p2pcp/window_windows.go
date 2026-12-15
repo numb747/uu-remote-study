@@ -20,18 +20,21 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 const windowClass = "P2PDirectWindow"
 
 var (
 	user32                     = windows.NewLazySystemDLL("user32.dll")
+	dwmapi                     = windows.NewLazySystemDLL("dwmapi.dll")
 	procRegisterClassExW       = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW        = user32.NewProc("CreateWindowExW")
 	procDefWindowProcW         = user32.NewProc("DefWindowProcW")
@@ -52,12 +55,14 @@ var (
 	procAllowSetForegroundWnd  = user32.NewProc("AllowSetForegroundWindow")
 	procCreateIconFromResource = user32.NewProc("CreateIconFromResourceEx")
 	procSendMessageW           = user32.NewProc("SendMessageW")
+	procDwmSetWindowAttribute  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
 	wmDestroy        = 0x0002
 	wmSize           = 0x0005
 	wmClose          = 0x0010
+	wmGetMinMaxInfo  = 0x0024
 	wmSetIcon        = 0x0080
 	wsOverlapped     = 0x00CF0000 // WS_OVERLAPPEDWINDOW
 	cwUseDefault     = 0x80000000
@@ -71,6 +76,16 @@ const (
 	lrDefaultColor   = 0
 	iconBig, iconSml = 1, 0
 )
+
+type point struct{ x, y int32 }
+
+type minMaxInfo struct {
+	reserved     point
+	maxSize      point
+	maxPosition  point
+	minTrackSize point
+	maxTrackSize point
+}
 
 type wndClassEx struct {
 	size, style                        uint32
@@ -126,6 +141,49 @@ func iconFromPNG(png []byte, size int) windows.Handle {
 	return windows.Handle(h)
 }
 
+// systemUsesDarkTheme 读 Windows 个性化设置判断是否深色应用模式
+func systemUsesDarkTheme() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	val, _, err := k.GetIntegerValue("AppsUseLightTheme")
+	return err == nil && val == 0
+}
+
+// setImmersiveDark 同步标题栏深浅色（Win10 2004+/Win11 用属性 20，旧版 Win10 退回属性 19）
+func setImmersiveDark(hwnd uintptr, dark bool) {
+	if hwnd == 0 || procDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	var v uint32
+	if dark {
+		v = 1
+	}
+	const (
+		dwmwaImmersiveDarkMode      = 20
+		dwmwaImmersiveDarkModeEarly = 19
+	)
+	r, _, _ := procDwmSetWindowAttribute.Call(hwnd, dwmwaImmersiveDarkMode, uintptr(unsafe.Pointer(&v)), unsafe.Sizeof(v))
+	if r != 0 {
+		procDwmSetWindowAttribute.Call(hwnd, dwmwaImmersiveDarkModeEarly, uintptr(unsafe.Pointer(&v)), unsafe.Sizeof(v))
+	}
+}
+
+func parseHexColor(s string) (r, g, b uint8, ok bool) {
+	if !strings.HasPrefix(s, "#") || len(s) != 7 {
+		return 0, 0, 0, false
+	}
+	rv, err1 := strconv.ParseUint(s[1:3], 16, 8)
+	gv, err2 := strconv.ParseUint(s[3:5], 16, 8)
+	bv, err3 := strconv.ParseUint(s[5:7], 16, 8)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0, 0, 0, false
+	}
+	return uint8(rv), uint8(gv), uint8(bv), true
+}
+
 // cmdWindow：p2pcp window <地址>，开窗口、跑消息循环，关了就退出
 func cmdWindow(url string) error {
 	if h := findWindow(); h != 0 {
@@ -142,10 +200,20 @@ func cmdWindow(url string) error {
 	}()
 	procSetProcessDpiAwareCtx.Call(dpiPerMonitorV2)
 
+	dpi, _, _ := procGetDpiForSystem.Call()
+	if dpi == 0 {
+		dpi = 96
+	}
+	initialDark := systemUsesDarkTheme()
+
 	var chromium *edge.Chromium
 	var hwnd uintptr
 	wndProc := syscall.NewCallback(func(h, m, wp, lp uintptr) uintptr {
 		switch m {
+		case wmGetMinMaxInfo:
+			mmi := (*minMaxInfo)(*(*unsafe.Pointer)(unsafe.Pointer(&lp)))
+			mmi.minTrackSize = point{int32(720 * dpi / 96), int32(600 * dpi / 96)}
+			return 0
 		case wmSize:
 			if chromium != nil {
 				chromium.Resize()
@@ -174,16 +242,13 @@ func cmdWindow(url string) error {
 	if r, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
 		return fallbackBrowser(url, err)
 	}
-	dpi, _, _ := procGetDpiForSystem.Call()
-	if dpi == 0 {
-		dpi = 96
-	}
-	w, h := 880*dpi/96, 960*dpi/96
+	w, h := 1040*dpi/96, 760*dpi/96
 	hwnd, _, err := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)), wsOverlapped,
 		cwUseDefault, cwUseDefault, w, h, 0, 0, uintptr(inst), 0)
 	if hwnd == 0 {
 		return fallbackBrowser(url, err)
 	}
+	setImmersiveDark(hwnd, initialDark)
 	procSendMessageW.Call(hwnd, wmSetIcon, iconBig, uintptr(big))
 	procSendMessageW.Call(hwnd, wmSetIcon, iconSml, uintptr(small))
 
@@ -196,8 +261,17 @@ func cmdWindow(url string) error {
 		fallbackBrowser(url, err)
 	})
 	chromium.MessageCallback = func(m string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
-		if m == "close" { // 网页上点了「退出」：窗口跟着关
+		switch {
+		case m == "close": // 网页上点了「退出」：窗口跟着关
 			procPostMessageW.Call(hwnd, wmClose, 0, 0)
+		case m == "theme:dark":
+			setImmersiveDark(hwnd, true)
+		case m == "theme:light":
+			setImmersiveDark(hwnd, false)
+		case strings.HasPrefix(m, "bg:#"):
+			if r, g, b, ok := parseHexColor(strings.TrimPrefix(m, "bg:")); ok {
+				chromium.SetBackgroundColour(r, g, b, 0xff)
+			}
 		}
 	}
 	procShowWindow.Call(hwnd, swShowNormal)
@@ -208,7 +282,11 @@ func cmdWindow(url string) error {
 		return fallbackBrowser(url, nil)
 	}
 	// 下面这些都要 Embed 建好控制器之后才能调（2026-11-24 实机：放在 Embed 前面，空指针，窗口一出来就崩）
-	chromium.SetBackgroundColour(0x1a, 0x1b, 0x26, 0xff) // 和网页底色一样，加载时不闪白
+	if initialDark {
+		chromium.SetBackgroundColour(0x10, 0x11, 0x15, 0xff)
+	} else {
+		chromium.SetBackgroundColour(0xfa, 0xfa, 0xfb, 0xff)
+	}
 	if s, err := chromium.GetSettings(); err == nil {
 		s.PutAreDevToolsEnabled(false)
 		s.PutIsStatusBarEnabled(false)

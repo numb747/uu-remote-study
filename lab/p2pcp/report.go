@@ -41,6 +41,29 @@ func (r *reporter) state(s string) {
 	r.line("@STATE %s", s)
 }
 
+func (r *reporter) linkMode(mode, via string) {
+	if r == nil || mode == "" {
+		return
+	}
+	r.line("@LINK %s %s", mode, via)
+}
+
+func linkModeOf(l *link, upgraded bool) string {
+	if upgraded {
+		return "upgraded"
+	}
+	if l == nil {
+		return ""
+	}
+	if l.relayed {
+		return "relay"
+	}
+	if l.peer != nil && l.peer.IP != nil && l.peer.IP.To4() == nil {
+		return "ipv6"
+	}
+	return "direct"
+}
+
 func (r *reporter) progress(dir string, done, total uint64, mbps float64, name string) {
 	r.line("@PROGRESS %s %d %d %.1f %s", dir, done, total, mbps, name)
 	pct := 0

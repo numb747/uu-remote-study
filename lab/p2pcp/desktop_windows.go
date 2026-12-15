@@ -15,7 +15,6 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -32,9 +31,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
-
-//go:embed appicon.png
-var appIconPNG []byte
 
 const (
 	appUserModelID = "P2PDirect.App"

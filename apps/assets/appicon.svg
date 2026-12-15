@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>P2P 直传</title>
+  <defs>
+    <linearGradient id="p2p-bg" x1="24" y1="12" x2="232" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7067FF"/>
+      <stop offset="1" stop-color="#2C8CF4"/>
+    </linearGradient>
+    <linearGradient id="p2p-hl" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect width="256" height="256" rx="58" fill="url(#p2p-bg)"/>
+  <rect width="256" height="256" rx="58" fill="url(#p2p-hl)"/>
+  <!-- the wall (NAT) with a punched hole -->
+  <rect x="121" y="36" width="26" height="62" rx="13" fill="#FFFFFF" fill-opacity="0.4"/>
+  <rect x="121" y="158" width="26" height="62" rx="13" fill="#FFFFFF" fill-opacity="0.4"/>
+  <!-- peer node + direct beam through the hole -->
+  <circle cx="70" cy="128" r="25" fill="#FFFFFF"/>
+  <path d="M70 128H192M158 92L195 128L158 164" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

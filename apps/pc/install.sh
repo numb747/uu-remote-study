@@ -31,10 +31,12 @@ mkdir -p ~/.local/bin ~/.config/p2pcp "$APPS" "$MENUS" "$(dirname "$ICON")" "$(d
 (cd ../../lab && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ~/.local/bin/p2pcp ./p2pcp)
 install -m 755 p2p-direct ~/.local/bin/p2p-direct
 
-# 图标和手机 App 用同一个
-magick -size 192x192 xc:none -fill '#1a1b26' -draw 'roundrectangle 0,0 191,191 40,40' \
-	-fill '#7aa2f7' -font DejaVu-Sans-Bold -pointsize 58 -gravity center -annotate +0-14 'P2P' \
-	-fill '#9ece6a' -pointsize 34 -annotate +0+44 '⇄' "$ICON"
+# 图标使用统一品牌矢量稿派生
+if command -v rsvg-convert >/dev/null 2>&1 && [ -f ../assets/appicon.svg ]; then
+	rsvg-convert -w 192 -h 192 ../assets/appicon.svg -o "$ICON"
+else
+	cp ../../lab/p2pcp/appicon.png "$ICON"
+fi
 gtk-update-icon-cache -q ~/.local/share/icons/hicolor 2>/dev/null || true
 
 cat > "$UNIT" <<EOF

@@ -3,408 +3,1760 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>P2P 直传</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237067FF'/%3E%3Cstop offset='1' stop-color='%232C8CF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='256' height='256' rx='58' fill='url(%23g)'/%3E%3Crect x='121' y='34' width='26' height='64' rx='13' fill='%23fff' fill-opacity='.38'/%3E%3Crect x='121' y='158' width='26' height='64' rx='13' fill='%23fff' fill-opacity='.38'/%3E%3Ccircle cx='70' cy='128' r='27' fill='%23fff'/%3E%3Cpath d='M70 128H192M156 90L195 128L156 166' fill='none' stroke='%23fff' stroke-width='30' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    var p = localStorage.getItem('theme');
+    var d = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', d ? 'dark' : 'light');
+  } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
+})();
+</script>
 <style>
-  :root { --bg:#1a1b26; --card:#24283b; --fg:#c0caf5; --dim:#565f89; --blue:#7aa2f7; --green:#9ece6a; --red:#f7768e; --line:#3b4261; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 system-ui, "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; }
-  h1 { color:var(--blue); margin:0; font-size:28px; }
-  .dim { color:var(--dim); font-size:13px; }
-  .link { color:var(--blue); cursor:pointer; }
-  .row { display:flex; gap:12px; margin-top:16px; }
-  button { font:inherit; border:0; border-radius:12px; padding:12px 18px; cursor:pointer; color:var(--bg); font-weight:600; }
-  button.big { flex:1; font-size:16px; padding:14px; }
-  button.small { padding:6px 12px; font-size:13px; border-radius:8px; background:var(--line); color:var(--fg); font-weight:normal; }
-  .blue { background:var(--blue); } .green { background:var(--green); }
-  .card { background:var(--card); border-radius:14px; padding:14px 18px; margin-top:14px; }
-  .card h2 { font-size:13px; color:var(--dim); margin:0 0 6px; font-weight:600; }
-  .friend { display:flex; align-items:center; gap:10px; padding:10px 8px; border-radius:10px; }
-  .friend + .friend { border-top:1px solid var(--line); }
-  .friend .name { flex:1; font-size:17px; }
-  .friend.drop { background:#2f3549; outline:2px dashed var(--blue); }
-  .state { font-size:16px; margin:6px 0 8px; }
-  .state.ok { color:var(--green); } .state.bad { color:var(--red); } .state.off { color:var(--dim); }
-  .card .head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
-  .card .head h2 { margin:0; }
-  button.cancel { padding:4px 14px; font-size:13px; border-radius:8px; background:transparent; color:var(--red); border:1px solid var(--red); font-weight:normal; display:none; }
-  button.cancel.on { display:inline-block; }
-  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
-  .bar > div { height:100%; width:0; background:var(--blue); transition: width .3s; }
-  .detail { color:var(--dim); font-size:13px; margin-top:6px; white-space:pre-wrap; }
-  #log { font:12px/1.5 ui-monospace, monospace; color:var(--dim); white-space:pre-wrap; max-height:220px; overflow:auto; }
-  .rec { font-size:14px; padding:4px 0; }
-  .rec .t { color:var(--dim); font-size:12px; margin-right:8px; }
-  .modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; }
-  .modal.on { display:flex; }
-  .modal .box { background:var(--card); border-radius:16px; padding:22px; width:min(440px, 92vw); }
-  .modal img { width:100%; image-rendering:pixelated; border-radius:8px; background:#fff; }
-  textarea, input[type=text] { width:100%; font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:10px; }
-  .code { word-break:break-all; font:13px ui-monospace, monospace; background:var(--bg); padding:8px; border-radius:8px; margin:10px 0; user-select:all; }
-  .card.pick { outline:2px solid var(--blue); }
-  button.small.blue { background:var(--blue); color:var(--bg); font-weight:600; }
-  .card.hint { border-left:4px solid var(--blue); font-size:14px; }
-  #toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:var(--line); padding:10px 18px; border-radius:10px; display:none; }
+:root {
+  --font: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --side-w: clamp(248px, 27vw, 292px);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #101115; --side: #0c0d10; --side-hover: #18191e; --side-active: #1d1f25;
+  --surface: #17181d; --surface-2: #1e2026; --surface-3: #25272e;
+  --hover: rgba(255,255,255,.05); --border: #24262d; --border-2: #31343c;
+  --text: #ecedf0; --text-2: #a9acb6; --text-3: #8a8d98;
+  --accent: #5267f2; --accent-hover: #6176ff; --accent-text: #98a6ff; --accent-soft: rgba(110,128,255,.15); --accent-line: rgba(120,138,255,.45);
+  --ok: #4ade80; --ok-soft: rgba(74,222,128,.12);
+  --warn: #fbbf24; --warn-soft: rgba(251,191,36,.12);
+  --bad: #f87171; --bad-soft: rgba(248,113,113,.12); --bad-btn: #e5484d; --bad-btn-hover: #f05a5f;
+  --teal: #2dd4bf; --teal-soft: rgba(45,212,191,.12);
+  --mute-soft: rgba(255,255,255,.06);
+  --track: #272a32;
+  --shadow-sm: 0 1px 0 rgba(255,255,255,.025) inset;
+  --shadow-lg: 0 1px 0 rgba(255,255,255,.04) inset, 0 24px 60px rgba(0,0,0,.55), 0 4px 14px rgba(0,0,0,.3);
+  --overlay: rgba(4,5,8,.62);
+  --toast-bg: #2a2c34; --toast-fg: #f3f4f6; --toast-border: #3a3d46;
+  --seg-active: #2a2c34;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --bg: #fafafb; --side: #f3f3f5; --side-hover: #e9e9ec; --side-active: #e3e3e8;
+  --surface: #ffffff; --surface-2: #f4f4f6; --surface-3: #ececf0;
+  --hover: rgba(15,17,25,.045); --border: #e5e5ea; --border-2: #d6d7dd;
+  --text: #17181c; --text-2: #52555f; --text-3: #6c6f7b;
+  --accent: #4a5cf0; --accent-hover: #3c4ee2; --accent-text: #3a4bdc; --accent-soft: rgba(74,92,240,.09); --accent-line: rgba(74,92,240,.38);
+  --ok: #15803d; --ok-soft: rgba(22,163,74,.10);
+  --warn: #b45309; --warn-soft: rgba(217,119,6,.11);
+  --bad: #c81e1e; --bad-soft: rgba(220,38,38,.08); --bad-btn: #dc2626; --bad-btn-hover: #c81e1e;
+  --teal: #0f766e; --teal-soft: rgba(13,148,136,.10);
+  --mute-soft: rgba(15,17,25,.055);
+  --track: #ebebef;
+  --shadow-sm: 0 1px 2px rgba(16,18,27,.04);
+  --shadow-lg: 0 24px 60px rgba(16,18,27,.18), 0 4px 14px rgba(16,18,27,.08);
+  --overlay: rgba(22,24,32,.32);
+  --toast-bg: #1d1e24; --toast-fg: #f6f6f8; --toast-border: #1d1e24;
+  --seg-active: #ffffff;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 var(--font); letter-spacing: .1px;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+a { color: inherit; text-decoration: none; }
+b, strong { font-weight: 600; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+::selection { background: var(--accent-soft); }
+.mono { font-family: var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
+::-webkit-scrollbar-track { background: transparent; }
+
+.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.i-fill { fill: currentColor; stroke: none; }
+
+/* ---------- layout ---------- */
+.app { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100vh; }
+.side { background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* ---------- sidebar ---------- */
+.brand { height: 56px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 18px; }
+.brand .logo { width: 26px; height: 26px; flex: none; display: block; }
+.brand-name { font-size: 15px; font-weight: 650; letter-spacing: .3px; white-space: nowrap; }
+.ver { margin-left: auto; font: 11px/18px var(--mono); color: var(--text-3); padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; white-space: nowrap; }
+
+.me { margin: 2px 10px 4px; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--border); text-align: left; box-shadow: var(--shadow-sm);
+  transition: border-color .15s, background .15s; min-width: 0; }
+.me:hover { border-color: var(--border-2); }
+.me:hover .me-edit { color: var(--text-2); }
+.me-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.me-name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me-id { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.me-id .mono { font-size: 11px; }
+.me-edit { color: var(--text-3); transition: color .15s; }
+
+.side-label { display: flex; align-items: center; gap: 8px; padding: 14px 20px 6px; font-size: 12px; color: var(--text-3); font-weight: 600; letter-spacing: .4px; }
+.side-label .count { font: 11px/16px var(--mono); padding: 0 6px; border-radius: 6px; background: var(--mute-soft); color: var(--text-2); font-weight: 500; }
+.side-label .count:empty { display: none; }
+
+.friends { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 10px 10px; }
+.friend { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  transition: background .12s; outline-offset: -2px; }
+.friend:hover, .friend.menu-open { background: var(--side-hover); }
+.friend + .friend { margin-top: 1px; }
+.f-txt { min-width: 0; flex: 1; }
+.f-name { font-size: 13.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-sub { font: 11.5px/1.45 var(--mono); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-sub.busy { font-family: var(--font); color: var(--accent-text); font-weight: 550; }
+.f-acts { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; padding-left: 26px;
+  background: linear-gradient(90deg, transparent, var(--side-hover) 22px); opacity: 0; pointer-events: none; transition: opacity .12s; }
+.friend:hover .f-acts, .friend:focus-within .f-acts, .friend.menu-open .f-acts { opacity: 1; pointer-events: auto; }
+.friend:focus-visible .f-acts { background: linear-gradient(90deg, transparent, var(--side) 22px); }
+.f-pick { flex: none; }
+.friend.picking { background: transparent; }
+.friend.picking:hover { background: var(--accent-soft); }
+.dragging .friend[data-drop] { box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--accent-soft); }
+.dragging .friend[data-drop] + .friend { margin-top: 4px; }
+.friend.drop-hover { box-shadow: inset 0 0 0 2px var(--accent) !important; background: var(--accent-soft) !important; }
+.f-empty { margin: 6px 4px; padding: 18px 14px; border: 1px dashed var(--border-2); border-radius: 12px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; color: var(--text-2); }
+.f-empty .i { width: 22px; height: 22px; color: var(--text-3); }
+.f-empty b { color: var(--text); font-size: 13.5px; }
+.f-empty span { font-size: 12.5px; line-height: 1.55; }
+.f-hint { padding: 8px 12px 2px; font-size: 12px; color: var(--text-3); line-height: 1.55; }
+
+.side-foot { flex: none; padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.side-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.conn { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); padding: 0 4px; min-width: 0; }
+.conn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-3); }
+.conn.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.conn.bad .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: blink 1.4s infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+
+/* ---------- avatar ---------- */
+.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 13px; flex: none; line-height: 1;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.avatar.sm { width: 22px; height: 22px; font-size: 11px; }
+.avatar.lg { width: 40px; height: 40px; font-size: 15px; }
+.avatar.me-av { background: linear-gradient(135deg, #7067ff, #2c8cf4); border-radius: 10px; }
+
+/* ---------- buttons ---------- */
+.btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-2); background: var(--surface); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 550; white-space: nowrap;
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s; box-shadow: var(--shadow-sm); flex: none; }
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:active:not(:disabled) { transform: translateY(.5px); }
+.btn .i { width: 15px; height: 15px; }
+.btn-primary { background: var(--accent); border-color: transparent; color: #fff; box-shadow: 0 1px 2px rgba(30,40,140,.25), inset 0 1px 0 rgba(255,255,255,.12); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn-danger { background: var(--bad-btn); border-color: transparent; color: #fff; }
+.btn-danger:hover:not(:disabled) { background: var(--bad-btn-hover); }
+.btn-quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-2); }
+.btn-quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.btn-outline-danger { color: var(--bad); }
+.btn-outline-danger:hover:not(:disabled) { background: var(--bad-soft); border-color: transparent; }
+.btn-sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 7px; }
+.btn-xs { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+.btn-block { width: 100%; }
+.icon-btn { width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent; color: var(--text-3); display: inline-grid; place-items: center; flex: none; transition: background .12s, color .12s; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; animation: rot .8s linear infinite; flex: none; opacity: .8; }
+@keyframes rot { to { transform: rotate(360deg); } }
+
+/* ---------- segmented ---------- */
+.seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; flex: none; }
+.seg button { height: 28px; min-width: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-2);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; white-space: nowrap; transition: background .12s, color .12s; }
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected=true], .seg button[aria-checked=true] { background: var(--seg-active); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 0 0 1px var(--border); }
+.seg.icons button { padding: 0; width: 30px; }
+.seg .tab-badge { font: 600 10.5px/16px var(--font); min-width: 16px; padding: 0 5px; border-radius: 8px; background: var(--mute-soft); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.seg .tab-badge.live { background: var(--accent); color: #fff; }
+
+/* ---------- toolbar ---------- */
+.toolbar { height: 56px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--border); }
+.toolbar .grow { flex: 1; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.view { max-width: 880px; margin: 0 auto; padding: 20px 24px 36px; }
+.view > * + * { margin-top: 14px; }
+.view-head { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; }
+.view-head h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: .2px; }
+.view-head .sub { color: var(--text-3); font-size: 12.5px; }
+.view-head .grow { flex: 1; }
+.sec-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); letter-spacing: .4px; margin-top: 22px !important; }
+.sec-label:first-child { margin-top: 0 !important; }
+#xferHead { margin-top: 0 !important; }
+.view > :not([hidden]) ~ #xferHead { margin-top: 18px !important; }
+.sec-label .grow { flex: 1; }
+.sec-label .link { font-weight: 550; color: var(--text-2); display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 2px 4px; border-radius: 6px; font-size: 12px; }
+.sec-label .link:hover { color: var(--text); background: var(--hover); }
+.sec-label .link .i { width: 14px; height: 14px; }
+
+/* ---------- cards & notices ---------- */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-sm); }
+.notice { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
+.notice .n-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text); }
+.notice .n-body { flex: 1; min-width: 0; font-size: 13px; color: var(--text-2); line-height: 1.6; }
+.notice .n-body b { color: var(--text); }
+.notice .n-title { color: var(--text); font-weight: 600; font-size: 13.5px; margin-bottom: 2px; }
+.notice.warn { background: var(--warn-soft); border-color: transparent; }
+.notice.warn .n-ico { background: transparent; color: var(--warn); }
+
+/* pick */
+.pick { padding: 16px; border-color: var(--accent-line); background: linear-gradient(180deg, var(--accent-soft), transparent 140%), var(--surface); }
+.pick.flash { animation: flash 1.2s var(--ease); }
+@keyframes flash { 0%, 60% { box-shadow: 0 0 0 4px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.pick-top { display: flex; align-items: flex-start; gap: 12px; }
+.pick-ico { width: 40px; height: 40px; border-radius: 11px; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; box-shadow: 0 4px 12px rgba(74,92,240,.3); }
+.pick-ico .i { width: 20px; height: 20px; }
+.pick-main { flex: 1; min-width: 0; }
+.pick-kicker { font-size: 12px; font-weight: 600; color: var(--accent-text); letter-spacing: .3px; }
+.pick-name { font-size: 15px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+.pick-meta { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+.pick-targets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); align-items: center; }
+.pick-targets .lbl { font-size: 12.5px; color: var(--text-3); margin-right: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid var(--border-2); background: var(--surface);
+  font-size: 13px; font-weight: 550; max-width: 100%; transition: border-color .12s, background .12s, color .12s; }
+.chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+
+/* ---------- transfer cards ---------- */
+.xfer-list { display: flex; flex-direction: column; gap: 10px; }
+.xfer { padding: 14px 16px; animation: rise .32s var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.x-row { display: flex; align-items: flex-start; gap: 12px; }
+.x-ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text); }
+.x-ico .i { width: 18px; height: 18px; stroke-width: 2; }
+.d-recv .x-ico { background: var(--teal-soft); color: var(--teal); }
+.ph-done .x-ico { background: var(--ok-soft); color: var(--ok); }
+.ph-fail .x-ico { background: var(--bad-soft); color: var(--bad); }
+.ph-canceled .x-ico, .ph-ended .x-ico { background: var(--mute-soft); color: var(--text-3); }
+.x-main { flex: 1; min-width: 0; padding-top: 1px; }
+.x-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.45; }
+.ph-canceled .x-name, .ph-ended .x-name { color: var(--text-2); }
+.x-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 12.5px; color: var(--text-2); }
+.x-sub b { color: var(--text); font-weight: 550; }
+.x-sub .via { font: 11.5px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+.x-act { display: flex; align-items: center; gap: 4px; flex: none; }
+.x-pct { font-size: 20px; font-weight: 650; letter-spacing: -.3px; font-variant-numeric: tabular-nums; margin-right: 6px; line-height: 28px; }
+.x-pct small { font-size: 12px; font-weight: 600; color: var(--text-3); margin-left: 1px; }
+.x-bar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; margin: 12px 0 0 48px; position: relative; }
+.x-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .45s var(--ease); position: relative; overflow: hidden; }
+.d-recv .x-bar i { background: var(--teal); }
+.ph-done .x-bar i { background: var(--ok); }
+.ph-progress .x-bar i::after, .ph-upload .x-bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent); transform: translateX(-100%); animation: sheen 1.8s infinite; }
+@keyframes sheen { to { transform: translateX(100%); } }
+.x-bar.indet i { width: 32% !important; animation: indet 1.3s var(--ease) infinite; transition: none; }
+@keyframes indet { from { transform: translateX(-110%); } to { transform: translateX(330%); } }
+.x-stats { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 8px 0 0 33px; clip-path: inset(-4px -4px -4px 15px); font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.x-stats > span { white-space: nowrap; }
+.x-stats > span::before { content: "·"; display: inline-block; width: 15px; text-align: center; color: var(--text-3); }
+.x-stats .em { color: var(--text); font-weight: 550; }
+.x-msg { margin: 8px 0 0 48px; font-size: 13px; color: var(--text-2); line-height: 1.6; overflow-wrap: anywhere; }
+.ph-fail .x-msg { color: var(--text); background: var(--bad-soft); padding: 8px 10px; border-radius: 8px; }
+.x-tech { margin: 8px 0 0 48px; }
+.x-tech summary { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); cursor: pointer; list-style: none; border-radius: 6px; padding: 1px 4px 1px 2px; user-select: none; }
+.x-tech summary::-webkit-details-marker { display: none; }
+.x-tech summary:hover { color: var(--text-2); }
+.x-tech summary .i { width: 13px; height: 13px; transition: transform .15s; }
+.x-tech[open] summary .i { transform: rotate(90deg); }
+.kv { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 14px; font-size: 12px; }
+.kv dt { color: var(--text-3); white-space: nowrap; }
+.kv dd { margin: 0; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.x-foot { margin: 10px 0 0 48px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.x-foot .path { font: 11.5px/1.5 var(--mono); color: var(--text-3); overflow-wrap: anywhere; flex: 1 1 200px; min-width: 0; }
+
+.recv-idle { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.recv-idle .x-ico { background: var(--teal-soft); color: var(--teal); }
+.ri-main { flex: 1; min-width: 0; }
+.ri-title { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ri-title .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.ri-sub { font-size: 12px; color: var(--text-3); margin-top: 1px; overflow-wrap: anywhere; }
+.ri-sub .mono { font-size: 11.5px; color: var(--text-2); }
+
+/* empty / hero */
+.hero { padding: 34px 24px; text-align: center; border: 1.5px dashed var(--border-2); border-radius: 16px; background: transparent; display: flex; flex-direction: column; align-items: center; }
+.hero-ico { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 14px; }
+.hero-ico .i { width: 24px; height: 24px; }
+.hero h3 { margin: 0; font-size: 16px; font-weight: 650; }
+.hero p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); max-width: 420px; line-height: 1.65; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 20px 0 4px; width: 100%; max-width: 560px; text-align: left; }
+.step { padding: 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.step .n { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-size: 12px; font-weight: 650; background: var(--accent-soft); color: var(--accent-text); margin-bottom: 8px; }
+.step b { display: block; font-size: 13px; }
+.step span { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; line-height: 1.5; }
+.hero-acts { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
+
+/* ---------- records ---------- */
+.recs { overflow: hidden; }
+.rec { display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; transition: background .12s; }
+.rec + .rec { border-top: 1px solid var(--border); }
+.rec:hover { background: var(--hover); }
+.r-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; margin-top: 1px; }
+.r-ico .i { width: 15px; height: 15px; stroke-width: 2; }
+.c-send { background: var(--accent-soft); color: var(--accent-text); }
+.c-recv { background: var(--teal-soft); color: var(--teal); }
+.c-bad { background: var(--bad-soft); color: var(--bad); }
+.c-mute { background: var(--mute-soft); color: var(--text-3); }
+.r-main { flex: 1; min-width: 0; }
+.r-name { font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; line-height: 1.45; }
+.r-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 0; margin: 3px 0 0 -15px; clip-path: inset(-4px -4px -4px 15px); font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.r-meta > span:not(.badge) { white-space: nowrap; }
+.r-meta > span:not(.badge)::before { content: "·"; display: inline-block; width: 15px; text-align: center; }
+.r-meta .badge { margin-left: 15px; }
+.r-meta .who { color: var(--text-2); }
+.r-why { margin-top: 4px; font-size: 12px; color: var(--bad); line-height: 1.5; overflow-wrap: anywhere; }
+.r-side { display: flex; align-items: center; gap: 2px; flex: none; }
+.r-side time { font-size: 12px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; padding: 5px 2px 0 0; align-self: flex-start; }
+.r-side .icon-btn { margin-left: 4px; }
+.empty-note { padding: 34px 16px; text-align: center; color: var(--text-3); font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.empty-note .i { width: 22px; height: 22px; }
+
+.badge { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; line-height: 1; flex: none; }
+.badge .bd { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.b-ok { background: var(--ok-soft); color: var(--ok); }
+.b-teal { background: var(--teal-soft); color: var(--teal); }
+.b-warn { background: var(--warn-soft); color: var(--warn); }
+.b-bad { background: var(--bad-soft); color: var(--bad); }
+.b-mute { background: var(--mute-soft); color: var(--text-2); }
+
+/* ---------- settings ---------- */
+.group { overflow: hidden; }
+.group-title { font-size: 12px; font-weight: 600; color: var(--text-3); letter-spacing: .4px; margin: 22px 0 8px 2px; }
+.group-title:first-of-type { margin-top: 4px; }
+.row { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
+.row + .row { border-top: 1px solid var(--border); }
+.row-txt { flex: 1; min-width: 0; }
+.row-title { font-weight: 550; font-size: 13.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-desc { font-size: 12.5px; color: var(--text-2); margin-top: 2px; line-height: 1.6; overflow-wrap: anywhere; }
+.row-desc .mono { font-size: 11.5px; }
+.row-ico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--surface-2); color: var(--text-2); align-self: flex-start; }
+.row.danger .row-title { color: var(--bad); }
+.switch { width: 38px; height: 22px; border-radius: 999px; background: var(--border-2); border: 0; position: relative; flex: none; transition: background .18s; padding: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s var(--ease); }
+.switch[aria-checked=true] { background: var(--accent); }
+.switch[aria-checked=true]::after { transform: translateX(16px); }
+.report-out { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 10px; }
+.report-out .r-line { display: flex; align-items: flex-start; gap: 10px; }
+.report-out .r-line .i { margin-top: 2px; }
+.report-out .ok-ico { color: var(--ok); }
+.report-out .bad { color: var(--bad); }
+.report-out .path { font: 11.5px/1.5 var(--mono); color: var(--text-3); overflow-wrap: anywhere; margin-top: 2px; }
+.report-acts { display: flex; gap: 8px; flex-wrap: wrap; padding-left: 26px; }
+.log { margin: 0; padding: 12px 14px; font: 11.5px/1.65 var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; border-top: 1px solid var(--border); background: var(--surface-2); }
+.log-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 16px; }
+
+/* ---------- drop overlay ---------- */
+.dropzone { position: absolute; inset: 0; z-index: 30; display: none; padding: 18px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(6px); }
+.dragging .dropzone { display: flex; }
+.dz-inner { flex: 1; border: 2px dashed var(--accent-line); border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; gap: 6px; min-width: 0; overflow: auto; transition: border-color .12s, background .12s; }
+.dz-inner.drop-hover { border-color: var(--accent); background: var(--accent-soft); }
+.dz-ico { width: 56px; height: 56px; border-radius: 18px; background: var(--accent); color: #fff; display: grid; place-items: center; margin-bottom: 10px; box-shadow: 0 10px 30px rgba(74,92,240,.35); animation: bob 1.6s ease-in-out infinite; }
+.dz-ico .i { width: 26px; height: 26px; stroke-width: 2; }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+.dz-title { font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.dz-sub { font-size: 13px; color: var(--text-2); }
+.dz-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; width: 100%; max-width: 620px; margin-top: 18px; }
+.dz-t { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 10px; border-radius: 14px; border: 1px solid var(--border-2); background: var(--surface); min-width: 0; transition: border-color .12s, background .12s, transform .12s; }
+.dz-t span { font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.dz-t.drop-hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); transform: translateY(-2px); box-shadow: 0 0 0 3px var(--accent-soft); }
+.dz-t * , .dz-inner > * { pointer-events: none; }
+.dz-targets { pointer-events: auto; }
+.dz-targets .dz-t { pointer-events: auto; }
+
+/* ---------- modal ---------- */
+.layer { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--overlay); opacity: 0; transition: opacity .16s; }
+.layer.on { opacity: 1; }
+.dlg { width: min(440px, 100%); max-height: calc(100vh - 48px); overflow: auto; background: var(--surface); border: 1px solid var(--border-2); border-radius: 16px; box-shadow: var(--shadow-lg);
+  transform: translateY(6px) scale(.985); transition: transform .2s var(--ease); }
+.layer.on .dlg { transform: none; }
+.dlg.wide { width: min(540px, 100%); }
+.dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0 20px; }
+.dlg-head h3 { margin: 0; font-size: 16px; font-weight: 650; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dlg-body { padding: 10px 20px 4px; font-size: 13.5px; color: var(--text-2); line-height: 1.65; }
+.dlg-body p { margin: 0 0 10px; }
+.dlg-acts { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; flex-wrap: wrap; }
+.field { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border-2); border-radius: 9px; padding: 9px 11px; font-size: 14px; line-height: 1.5; transition: border-color .12s, box-shadow .12s; resize: vertical; display: block; }
+.field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+textarea.field { font: 12.5px/1.6 var(--mono); min-height: 92px; }
+.field-err { font-size: 12.5px; color: var(--bad); margin-top: 8px; min-height: 0; overflow-wrap: anywhere; }
+.callout { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 13px; margin-bottom: 12px; }
+.callout .i { color: var(--warn); margin-top: 2px; }
+.pair-state { margin-top: 10px; font-size: 12.5px; color: var(--text-2); display: flex; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pair-state.bad { color: var(--bad); }
+.pair-state .spin { width: 12px; height: 12px; margin-top: 3px; }
+.invite { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 18px; align-items: start; }
+.qr-wrap { background: #fff; border-radius: 12px; padding: 10px; border: 1px solid var(--border); }
+.qr-wrap img { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; }
+.code-box { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--border-2); border-radius: 9px; background: var(--bg); margin: 2px 0 10px; }
+.code-box code { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.hint-line { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--text-3); line-height: 1.55; }
+.hint-line .i { width: 14px; height: 14px; margin-top: 2px; }
+
+/* menu */
+.menu { position: fixed; z-index: 60; min-width: 168px; padding: 4px; background: var(--surface); border: 1px solid var(--border-2); border-radius: 11px; box-shadow: var(--shadow-lg); animation: pop .14s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(-3px) scale(.98); } }
+.menu-item { width: 100%; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; font-size: 13px; text-align: left; color: var(--text); }
+.menu-item .i { color: var(--text-3); }
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item.danger, .menu-item.danger .i { color: var(--bad); }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+/* toast */
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: calc(100vw - 40px); }
+.toast { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: 11px; background: var(--toast-bg); color: var(--toast-fg); border: 1px solid var(--toast-border);
+  box-shadow: 0 10px 30px rgba(0,0,0,.25); font-size: 13px; line-height: 1.5; max-width: 520px; animation: tin .22s var(--ease); pointer-events: auto; }
+.toast .i { margin-top: 2px; color: #9aa6ff; }
+.toast.t-ok .i { color: #4ade80; }
+.toast.t-error .i { color: #f87171; }
+.toast.out { opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+@keyframes tin { from { opacity: 0; transform: translateY(8px); } }
+
+/* bye */
+.bye { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px; gap: 8px; animation: fade .3s; }
+.bye .logo { width: 64px; height: 64px; margin-bottom: 14px; opacity: .9; filter: grayscale(.35); }
+.bye h2 { margin: 0; font-size: 20px; font-weight: 650; }
+.bye p { margin: 0; color: var(--text-2); max-width: 420px; font-size: 13.5px; line-height: 1.7; }
+@keyframes fade { from { opacity: 0; } }
+
+/* ---------- responsive ---------- */
+@media (max-width: 900px) {
+  .toolbar { padding: 0 16px; gap: 10px; }
+  .tabs .i { display: none; }
+  .view { padding: 18px 18px 32px; }
+  .steps { grid-template-columns: 1fr; }
+}
+@media (max-width: 780px) {
+  .x-bar, .x-msg, .x-tech, .x-foot { margin-left: 0; }
+  .x-stats { margin-left: -15px; }
+  .invite { grid-template-columns: 140px minmax(0, 1fr); gap: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 </style>
 </head>
 <body>
-<main>
-  <h1>P2P 直传</h1>
-  <div class="dim">本机：<span id="me" class="link" title="点这里改名">…</span>　<span id="ver"></span></div>
-  <div class="row">
-    <button class="big blue" id="inviteBtn">邀请好友</button>
-    <button class="big green" id="joinBtn">加好友</button>
-  </div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="lg-bg" x1="24" y1="12" x2="232" y2="244" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7067FF"/><stop offset="1" stop-color="#2C8CF4"/></linearGradient>
+    <linearGradient id="lg-hl" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 256 256">
+      <rect width="256" height="256" rx="58" fill="url(#lg-bg)"/>
+      <rect width="256" height="256" rx="58" fill="url(#lg-hl)"/>
+      <rect x="121" y="36" width="26" height="62" rx="13" fill="#fff" fill-opacity=".4"/>
+      <rect x="121" y="158" width="26" height="62" rx="13" fill="#fff" fill-opacity=".4"/>
+      <circle cx="70" cy="128" r="25" fill="#fff"/>
+      <path d="M70 128H192M158 92L195 128L158 164" fill="none" stroke="#fff" stroke-width="27" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.8L2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17v.01"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 12h7"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.01"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2.2h7.2a2 2 0 0 1 2 2v7.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20.5 3.5L10.2 13.8M20.5 3.5l-6.3 17-4-6.7-6.7-4z"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h3.8L19 8.8a2.7 2.7 0 0 0-3.8-3.8L4.5 15.7z"/><path d="M13.5 6.7l3.8 3.8"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="9.5" cy="8" r="3.5"/><path d="M3.5 19.5c.7-3.2 3.1-5.2 6-5.2s5.3 2 6 5.2M18.5 8v6M15.5 11h6"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7.5 19.5V4.5M3.8 8.2l3.7-3.7 3.7 3.7M16.5 4.5v15M12.8 15.8l3.7 3.7 3.7-3.7"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6.5 5 13 2.5-6.5h4"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 19.5h6M12 16v3.5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3M5.6 18.4l1.3-1.3M17.1 6.9l1.3-1.3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3.5 13.5L6 5.5h12l2.5 8v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2l7.5 2.8v5.6c0 4.4-3.1 7.9-7.5 9.3-4.4-1.4-7.5-4.9-7.5-9.3V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M15 3.5H8.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8.5a2 2 0 0 0 2-2V7.5z"/><path d="M15 3.5v4h4M3.5 8v10.5a2 2 0 0 0 2 2H14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6M6.2 7l.9 11.7a2 2 0 0 0 2 1.8h5.8a2 2 0 0 0 2-1.8L17.8 7M9 7V4.8a.8.8 0 0 1 .8-.8h4.4a.8.8 0 0 1 .8.8V7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.6-3 3-5 6-5s5.4 2 6 5M15.5 5.5a3.2 3.2 0 0 1 0 6.2M17.5 14.6c1.8.6 3 2.4 3.5 4.9"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10z"/><path d="M14 3.5v5h5M8.5 13h7M8.5 16.5h5"/></symbol>
+    <symbol id="i-term" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13.2 3L5 13.5h6.3L10.6 21l8.4-10.5h-6.3z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4M7 9l5-5 5 5M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-7 7a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.3" cy="8.3" r="1.3"/></symbol>
+  </defs>
+</svg>
 
-  <div class="card hint" id="fwHint" hidden>
-    第一次运行时 Windows 可能会弹「Windows 安全中心警报」，问要不要允许 P2P直传 访问网络：<b>点「允许」</b>（专用、公用网络都勾上）。
-    点了「取消」也多半能用，但走直连的机会少一些。<span class="link" id="fwOk">知道了</span>
-  </div>
+<div class="app" id="app">
+  <aside class="side" aria-label="好友">
+    <div class="brand">
+      <svg class="logo" aria-hidden="true"><use href="#logo"/></svg>
+      <span class="brand-name">P2P 直传</span>
+      <span class="ver" id="ver" hidden></span>
+    </div>
 
-  <div class="card pick" id="pickCard" hidden>
-    <div class="head"><h2>要发送的文件（右键「发送到」交过来的）</h2><span class="link" id="pickDrop">不发了</span></div>
-    <div class="state" id="pickWhat"></div>
-    <div class="dim">点下面好友的「发给他」</div>
-  </div>
+    <button class="me" id="meBtn" title="点这里修改本机名称">
+      <span class="avatar me-av" id="meAv">·</span>
+      <span class="me-txt"><span class="me-name" id="meName">正在连接…</span><span class="me-id">本机 · <span class="mono" id="meId">--------</span></span></span>
+      <svg class="i me-edit" aria-hidden="true"><use href="#i-edit"/></svg>
+    </button>
 
-  <div class="card">
-    <h2>好友（点「发送文件」选文件，或者把文件拖到好友上）</h2>
-    <div id="friends"></div>
-  </div>
+    <div class="side-label"><span>好友</span><span class="count" id="friendCount"></span></div>
+    <div class="friends" id="friends" role="list"></div>
 
-  <div class="card" id="sendCard">
-    <div class="head"><h2>发送</h2><button class="cancel" id="sendCancel">取消</button></div>
-    <div class="state" id="sendState">选一个好友发文件</div>
-    <div class="bar"><div id="sendBar"></div></div>
-    <div class="detail" id="sendDetail"></div>
-  </div>
+    <div class="side-foot">
+      <div class="side-actions">
+        <button class="btn btn-primary" id="inviteBtn"><svg class="i" aria-hidden="true"><use href="#i-user-plus"/></svg>邀请好友</button>
+        <button class="btn" id="joinBtn"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>加好友</button>
+      </div>
+      <div class="conn" id="conn"><i class="dot"></i><span id="connText">正在连接 P2P 直传…</span></div>
+    </div>
+  </aside>
 
-  <div class="card" id="recvCard">
-    <div class="head"><h2>接收（后台常驻，存到 <span id="out"></span>）</h2><button class="cancel" id="recvCancel">取消</button></div>
-    <div class="state" id="recvState">—</div>
-    <div class="bar"><div id="recvBar"></div></div>
-    <div class="detail" id="recvDetail"></div>
-  </div>
+  <section class="main" id="main">
+    <header class="toolbar">
+      <nav class="seg tabs" role="tablist" aria-label="视图">
+        <button role="tab" data-view="xfer" aria-selected="true"><svg class="i" aria-hidden="true"><use href="#i-swap"/></svg>传输<span class="tab-badge live" id="xferBadge" hidden></span></button>
+        <button role="tab" data-view="records" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>记录<span class="tab-badge" id="recBadge" hidden></span></button>
+        <button role="tab" data-view="diag" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-pulse"/></svg>诊断</button>
+        <button role="tab" data-view="settings" aria-selected="false"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>设置</button>
+      </nav>
+      <span class="grow"></span>
+      <div class="seg icons" role="radiogroup" aria-label="主题">
+        <button role="radio" data-theme-set="system" title="跟随系统" aria-label="跟随系统"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></button>
+        <button role="radio" data-theme-set="light" title="浅色" aria-label="浅色"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></button>
+        <button role="radio" data-theme-set="dark" title="深色" aria-label="深色"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      </div>
+    </header>
 
-  <div class="card">
-    <h2>收发记录</h2>
-    <div id="records"><div class="dim">还没有</div></div>
-  </div>
+    <div class="scroll" id="scroll">
+      <!-- ===== 传输 ===== -->
+      <div class="view" id="v-xfer" role="tabpanel">
+        <div class="notice warn" id="connBanner" hidden>
+          <span class="n-ico"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></span>
+          <div class="n-body"><div class="n-title">和 P2P 直传断开了</div>它退出了？正在自动重连，连上后这里会恢复。</div>
+        </div>
 
-  <div class="card">
-    <h2>诊断</h2>
-    <div class="link" id="reportBtn">生成诊断报告（打不通、收不到时用：现测一次网络，加上最近的连接记录和日志，好友名、文件名换成代号，可以直接发微信）</div>
-    <div id="reportOut" class="detail"></div>
-    <div style="margin-top:10px">诊断数据上报：<span id="upload" class="link">…</span></div>
-    <div class="dim">每次连接结束后把结果（两边的网络类型和公网 IP、有没有直连、用了多久、失败原因）发给会合服务器，用来改进打洞；不含文件名、好友名和任何密钥。</div>
-  </div>
+        <div class="notice" id="fwHint" hidden>
+          <span class="n-ico"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span>
+          <div class="n-body">
+            <div class="n-title">Windows 可能会问要不要允许联网</div>
+            第一次运行时会弹「Windows 安全中心警报」：<b>点「允许」</b>（专用、公用网络都勾上）。点了「取消」也多半能用，但走直连的机会少一些。
+          </div>
+          <button class="btn btn-sm" id="fwOk">知道了</button>
+        </div>
 
-  <div class="card">
-    <h2>设置</h2>
-    <div id="autoRow" hidden>开机自动启动：<span id="autostart" class="link">…</span>
-      <div class="dim">开着时，开机后在后台接收好友发来的文件，不用打开这个界面。</div></div>
-    <div style="margin-top:10px"><span id="quitBtn" class="link" style="color:var(--red)">退出 P2P 直传</span>
-      <span class="dim">　关掉<span id="winWord">这个页面</span>只是关界面，后台照样收文件；退出后就收不到了</span></div>
-  </div>
+        <section class="card pick" id="pickCard" hidden aria-live="polite">
+          <div class="pick-top">
+            <span class="pick-ico"><svg class="i" aria-hidden="true"><use href="#i-files"/></svg></span>
+            <div class="pick-main">
+              <div class="pick-kicker">待发送 · 右键「发送到」交过来的</div>
+              <div class="pick-name" id="pickWhat"></div>
+              <div class="pick-meta" id="pickMeta"></div>
+            </div>
+            <button class="btn btn-sm btn-quiet" id="pickDrop">不发了</button>
+          </div>
+          <div class="pick-targets" id="pickTargets"></div>
+        </section>
 
-  <div class="card"><h2>日志</h2><div id="log"></div></div>
+        <div class="sec-label" id="xferHead" hidden><span id="xferTitle">进行中</span></div>
+        <div class="xfer-list" id="xferList" aria-live="polite"></div>
+        <div id="xferEmpty"></div>
 
-<div class="modal" id="byeDlg"><div class="box">
-  <h2 style="color:var(--fg);font-size:18px;margin:0 0 8px">P2P 直传已退出</h2>
-  <div class="dim" id="byeText">好友发来的文件现在收不到了。下次用时从开始菜单打开「P2P 直传」。</div>
-</div></div>
-</main>
+        <div class="card recv-idle" id="recvIdle">
+          <span class="x-ico"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg></span>
+          <div class="ri-main">
+            <div class="ri-title"><i class="pulse" id="riPulse"></i><span id="riTitle">随时可以接收</span></div>
+            <div class="ri-sub">好友发来的文件存到 <span class="mono" id="outPath">…</span></div>
+          </div>
+          <button class="btn btn-sm" data-open-root><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>打开文件夹</button>
+        </div>
 
-<div class="modal" id="inviteDlg"><div class="box">
-  <h2 style="margin-top:0">邀请好友</h2>
-  <img id="qr" alt="二维码">
-  <div class="dim" style="margin-top:10px">朋友当面就用手机相机扫码；不在身边就把邀请码发给他，他在 P2P 直传里点「加好友」粘贴。24 小时内有效，用一次就作废。这个页面开不开都行，后台会一直等他。</div>
-  <div class="code" id="code"></div>
-  <div class="row"><button class="blue" id="copyBtn">复制邀请码</button><button class="small" data-close>关闭</button></div>
-</div></div>
+        <div id="recentWrap" hidden>
+          <div class="sec-label"><span>最近记录</span><span class="grow"></span><button class="link" data-goto="records">全部记录<svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button></div>
+          <div class="card recs" id="recentList" style="margin-top:8px"></div>
+        </div>
+      </div>
 
-<div class="modal" id="joinDlg"><div class="box">
-  <h2 style="margin-top:0">加好友</h2>
-  <div class="dim">粘贴朋友发来的邀请码（p2pcp://join/…，夹在别的字里也行）</div>
-  <textarea id="joinText" rows="4" style="margin-top:10px"></textarea>
-  <div class="detail" id="joinState"></div>
-  <div class="row"><button class="green" id="joinGo">加好友</button><button class="small" data-close>取消</button></div>
-</div></div>
+      <!-- ===== 记录 ===== -->
+      <div class="view" id="v-records" role="tabpanel" hidden>
+        <div class="view-head">
+          <h2>收发记录</h2><span class="sub" id="recCount"></span>
+          <span class="grow"></span>
+          <div class="seg" role="tablist" aria-label="筛选" id="recFilter">
+            <button role="tab" data-f="all" aria-selected="true">全部</button>
+            <button role="tab" data-f="send" aria-selected="false">发出</button>
+            <button role="tab" data-f="recv" aria-selected="false">收到</button>
+          </div>
+          <button class="btn btn-sm btn-quiet" id="clearRecs"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>清空</button>
+        </div>
+        <div class="card recs" id="recList"></div>
+      </div>
+
+      <!-- ===== 诊断 ===== -->
+      <div class="view" id="v-diag" role="tabpanel" hidden>
+        <div class="view-head"><h2>连接诊断</h2><span class="sub">打不通、收不到时来这里</span></div>
+        <div class="card">
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-doc"/></svg></span>
+            <div class="row-txt">
+              <div class="row-title">诊断报告</div>
+              <div class="row-desc">现测一次网络，加上最近的连接记录和日志。好友名、文件名会换成代号，可以直接发微信给开发者。</div>
+              <div class="report-out" id="reportOut" hidden></div>
+            </div>
+            <button class="btn btn-sm" id="reportBtn">生成报告</button>
+          </div>
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg></span>
+            <div class="row-txt">
+              <div class="row-title">诊断数据上报</div>
+              <div class="row-desc">每次连接结束后把结果（两边的网络类型和公网 IP、有没有直连、用了多久、失败原因）发给会合服务器，用来改进打洞；不含文件名、好友名和任何密钥。</div>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" id="uploadSw" aria-label="诊断数据上报"></button>
+          </div>
+        </div>
+        <div class="card" style="overflow:hidden">
+          <div class="log-head">
+            <div class="row-txt"><div class="row-title"><svg class="i" aria-hidden="true"><use href="#i-term"/></svg>原始日志</div><div class="row-desc">本次打开以来的机器事件（完整日志在缓存目录，诊断报告里会带上）</div></div>
+            <button class="btn btn-sm btn-quiet" id="copyLog"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>复制</button>
+          </div>
+          <pre class="log" id="log">还没有日志</pre>
+        </div>
+      </div>
+
+      <!-- ===== 设置 ===== -->
+      <div class="view" id="v-settings" role="tabpanel" hidden>
+        <div class="view-head"><h2>设置</h2></div>
+        <div class="group-title">本机</div>
+        <div class="card group">
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-tag"/></svg></span>
+            <div class="row-txt"><div class="row-title">本机名称</div><div class="row-desc"><span id="setName">…</span> · ID <span class="mono" id="setId">…</span></div></div>
+            <button class="btn btn-sm" id="renameMe">改名</button>
+          </div>
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg></span>
+            <div class="row-txt"><div class="row-title">收件位置</div><div class="row-desc">按好友分文件夹存放<br><span class="mono" id="setOut">…</span></div></div>
+            <button class="btn btn-sm" data-open-root>打开</button>
+          </div>
+          <div class="row" id="autoRow" hidden>
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-zap"/></svg></span>
+            <div class="row-txt"><div class="row-title">开机自动启动</div><div class="row-desc">开着时，开机后在后台接收好友发来的文件，不用打开这个界面。</div></div>
+            <button class="switch" role="switch" aria-checked="false" id="autoSw" aria-label="开机自动启动"></button>
+          </div>
+        </div>
+
+        <div class="group-title">外观</div>
+        <div class="card group">
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-sun"/></svg></span>
+            <div class="row-txt"><div class="row-title">主题</div><div class="row-desc">跟随系统时会随系统的浅色 / 深色自动切换</div></div>
+            <div class="seg" role="radiogroup" aria-label="主题">
+              <button role="radio" data-theme-set="system">跟随系统</button>
+              <button role="radio" data-theme-set="light">浅色</button>
+              <button role="radio" data-theme-set="dark">深色</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-title">关于</div>
+        <div class="card group">
+          <div class="row">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></span>
+            <div class="row-txt"><div class="row-title">P2P 直传 <span class="mono" id="setVer" style="font-weight:500;color:var(--text-3);font-size:12px"></span></div><div class="row-desc">点对点打洞直连传文件：UDP NAT 打洞 + QUIC 多连接 + 断点续传，中继会自动升级直连。</div></div>
+          </div>
+          <div class="row danger">
+            <span class="row-ico"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg></span>
+            <div class="row-txt"><div class="row-title">退出 P2P 直传</div><div class="row-desc">关掉<span id="winWord">这个页面</span>只是关界面，后台照样收文件；退出后就收不到了。</div></div>
+            <button class="btn btn-sm btn-outline-danger" id="quitBtn">退出</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dropzone" id="dropZone" aria-hidden="true">
+      <div class="dz-inner" id="dzInner">
+        <span class="dz-ico"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></span>
+        <div class="dz-title" id="dzTitle">松手发给谁？</div>
+        <div class="dz-sub" id="dzSub">拖到下面的好友上松手，或者拖到左边的好友列表里</div>
+        <div class="dz-targets" id="dzTargets"></div>
+      </div>
+    </div>
+  </section>
+</div>
 
 <input type="file" id="picker" multiple hidden>
-<div id="toast"></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script>
+'use strict';
+/* ================= utils ================= */
 const $ = id => document.getElementById(id);
-let state = null, pickFor = null, lastSeq = 0;
-const sendTo = {};   // 发送通道 → 好友名
-let recvJustDone = false;
-let curSend = null;  // 正在进行的发送：{ xhr }（文件还在交给 P2P 直传）或 { ch }（在发了）
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ESC[c]);
+const base = p => String(p || '').split(/[\\/]/).pop();
+const ic = (n, cls) => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const hasWV = () => !!(window.chrome && window.chrome.webview);
+function wv(msg) { try { if (hasWV()) window.chrome.webview.postMessage(msg); } catch (e) { /* host gone */ } }
+const isMac = /Mac/i.test(navigator.platform || '');
 
-function toast(s) { const t = $('toast'); t.textContent = s; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3500); }
+function fmtBytes(n) {
+  n = Math.max(0, +n || 0);
+  if (n < 1000) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+  do { n /= 1000; i++; } while (n >= 1000 && i < u.length - 1);
+  return (n >= 100 || i < 1 ? n.toFixed(n >= 100 ? 0 : 1) : n.toFixed(i >= 2 && n < 10 ? 2 : 1)) + ' ' + u[i];
+}
+function fmtDur(s) {
+  s = +s || 0;
+  if (s < 1) return '不到 1 秒';
+  if (s < 60) return Math.round(s) + ' 秒';
+  if (s < 3600) { const m = Math.floor(s / 60), r = Math.round(s % 60); return r ? `${m} 分 ${r} 秒` : `${m} 分钟`; }
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
+}
+const fmtMbps = m => `${(+m || 0).toFixed(1)} Mbps`;
+const fmtMBs = m => `${((+m || 0) / 8).toFixed(1)} MB/s`;
+function relTime(ms) {
+  const d = Date.now() - ms;
+  if (d < 60e3) return '刚刚';
+  if (d < 3600e3) return Math.floor(d / 60e3) + ' 分钟前';
+  const a = new Date(ms), n = new Date(), hm = a.toTimeString().slice(0, 5);
+  if (a.toDateString() === n.toDateString()) return '今天 ' + hm;
+  const y = new Date(n); y.setDate(n.getDate() - 1);
+  if (a.toDateString() === y.toDateString()) return '昨天 ' + hm;
+  return `${a.getMonth() + 1}月${a.getDate()}日 ${hm}`;
+}
+const fullTime = ms => { const a = new Date(ms); return `${a.getFullYear()}-${String(a.getMonth() + 1).padStart(2, '0')}-${String(a.getDate()).padStart(2, '0')} ${a.toTimeString().slice(0, 8)}`; };
+const hms = ms => new Date(ms).toTimeString().slice(0, 8);
+const hasCJK = s => /[㐀-鿿]/.test(s || '');
+
+const AV = ['#5b6cf0', '#0e9690', '#d4613a', '#8b5cf6', '#b9660c', '#2a9466', '#cc4479', '#3681d4'];
+function hash(s) { let h = 7; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; }
+function avatar(name, id, cls) {
+  const ch = (Array.from(String(name || '?').trim())[0] || '?').toUpperCase();
+  return `<span class="avatar${cls ? ' ' + cls : ''}" style="background:${AV[hash(id || name) % AV.length]}" aria-hidden="true">${esc(ch)}</span>`;
+}
+
 async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-  const j = await r.json().catch(() => ({ error: r.statusText }));
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  } catch (e) { throw { human: '连不上 P2P 直传', action: '它还在运行吗？' }; }
+  const j = await r.json().catch(() => ({ error: r.statusText || ('HTTP ' + r.status) }));
   if (!r.ok) throw j;
   return j;
 }
-function errText(e) { return e.human ? `${e.human}：${e.action}\n（${e.error}）` : (e.error || String(e)); }
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-const base = p => p.split(/[\\/]/).pop();
-const hhmm = ms => new Date(ms).toTimeString().slice(0, 5);
-
-async function refresh() {
-  state = await (await fetch('/api/state')).json();
-  $('me').textContent = `${state.me.name} · ID ${state.me.id}`;
-  $('ver').textContent = 'p2pcp ' + state.version;
-  $('out').textContent = state.out + (state.os === 'windows' ? '\\' : '/') + '好友名';
-  $('upload').textContent = state.upload ? '开（点这里关掉）' : '关（点这里打开）';
-  $('fwHint').hidden = !(state.os === 'windows' && !localStorage.fwOk);
-  $('autoRow').hidden = state.autostart === null;
-  if (window.chrome && chrome.webview) $('winWord').textContent = '窗口';
-  if (state.autostart !== null) $('autostart').textContent = state.autostart ? '开（点这里关掉）' : '关（点这里打开）';
-  const pk = state.picks.length ? state.picks[state.picks.length - 1] : null; // 右键交过来的，最新的那批
-  $('pickCard').hidden = !pk;
-  if (pk) {
-    const n = pk.names.length;
-    $('pickWhat').textContent = (n === 1 ? pk.names[0] : `${pk.names[0]} 等 ${n} 个文件`) + `（${(pk.size / 1e6).toFixed(1)} MB）`;
-    $('pickDrop').onclick = async () => { await post('/api/unpick', { id: pk.id }).catch(() => {}); refresh(); };
-  }
-  const box = $('friends');
-  box.innerHTML = '';
-  if (!state.friends.length) box.innerHTML = '<div class="dim" style="padding:8px 0">还没有好友：点「邀请好友」把邀请码发给朋友，或者点「加好友」粘贴朋友给你的邀请码。</div>';
-  for (const f of state.friends) {
-    const row = document.createElement('div');
-    row.className = 'friend';
-    row.innerHTML = `<span class="name">${esc(f.name)}</span><span class="dim">${esc(f.id)}</span>
-      <button class="small${pk ? ' blue' : ''}" data-act="send">${pk ? '发给他' : '发送文件…'}</button><button class="small" data-act="more">⋯</button>`;
-    row.querySelector('[data-act=send]').onclick = pk ? () => sendPick(f.name, pk)
-      : () => { pickFor = f.name; $('picker').value = ''; $('picker').click(); };
-    row.querySelector('[data-act=more]').onclick = () => friendMenu(f.name);
-    row.ondragover = e => { e.preventDefault(); row.classList.add('drop'); };
-    row.ondragleave = () => row.classList.remove('drop');
-    row.ondrop = e => { e.preventDefault(); row.classList.remove('drop'); if (e.dataTransfer.files.length) sendFiles(f.name, e.dataTransfer.files); };
-    box.appendChild(row);
-  }
+function errText(e) {
+  if (!e) return '出错了';
+  if (e.human) return e.action ? `${e.human}：${e.action}` : e.human;
+  return e.error || e.message || String(e);
 }
 
-async function friendMenu(name) {
-  const to = prompt(`给「${name}」改名（清空并确定 = 删除这个好友）`, name);
-  if (to === null || to === name) return;
-  try {
-    if (to.trim() === '') {
-      if (!confirm(`删除好友「${name}」？删了之后他发来的文件这边不再接收，要重新加好友才行。`)) return;
-      await post('/api/friend', { op: 'rm', name });
-    } else {
-      await post('/api/friend', { op: 'rename', name, to });
-    }
-    refresh();
-  } catch (e) { alert(errText(e)); }
+/* ================= theme ================= */
+const mq = window.matchMedia('(prefers-color-scheme: dark)');
+const THEME_BG = { dark: '#101115', light: '#FAFAFB' };
+let themePref = (() => { try { const v = localStorage.getItem('theme'); return v === 'light' || v === 'dark' ? v : 'system'; } catch (e) { return 'system'; } })();
+const resolvedTheme = () => themePref === 'system' ? (mq.matches ? 'dark' : 'light') : themePref;
+function bgHex(t) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  return /^#[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : THEME_BG[t];
+}
+function applyTheme(notify) {
+  const t = resolvedTheme();
+  document.documentElement.setAttribute('data-theme', t);
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.themeSet === themePref)));
+  if (notify) { wv('theme:' + t); wv('bg:' + bgHex(t)); }
+}
+document.querySelectorAll('[data-theme-set]').forEach(b => b.addEventListener('click', () => {
+  themePref = b.dataset.themeSet;
+  try { if (themePref === 'system') localStorage.removeItem('theme'); else localStorage.setItem('theme', themePref); } catch (e) { /* private mode */ }
+  applyTheme(true);
+}));
+const onScheme = () => { if (themePref === 'system') applyTheme(true); };
+if (mq.addEventListener) mq.addEventListener('change', onScheme); else if (mq.addListener) mq.addListener(onScheme);
+applyTheme(true);
+
+/* ================= app state ================= */
+let state = null, lastSeq = 0, view = 'xfer', recFilter = 'all', connected = false, quitting = false;
+let records = [];
+let friendsSnap = [];
+const sends = new Map();          // key(ch | up:N) → task
+let recv = null;
+let recvJustDone = false;
+const reasons = {};               // ch → 最近一条 @REASON
+const logLines = [];
+let born = 0, upN = 0, pickFor = null;
+const pairEls = new Set();        // 加好友 / 邀请弹窗里的状态行
+const TERMINAL = new Set(['done', 'fail', 'canceled', 'ended']);
+const busyPhase = t => t && (t.phase === 'upload' || t.phase === 'connecting' || t.phase === 'progress');
+
+function newTask(dir, key) {
+  return { key, ch: key, dir, friend: '', phase: dir === 'recv' ? 'idle' : 'connecting', name: '', done: 0, total: 0, mbps: 0,
+    link: '', via: '', stateText: '', size: 0, sec: 0, avg: 0, path: '', human: '', action: '', code: '', err: '',
+    byPeer: false, note: '', check: null, active: false, cancelable: false, canceling: false, xhr: null, upLoaded: 0, upTotal: 0, born: ++born };
+}
+recv = newTask('recv', 'recv');
+function resetRecv() { recv = newTask('recv', 'recv'); }
+function recvFresh() { if (recv.phase === 'idle' || TERMINAL.has(recv.phase)) { resetRecv(); recv.phase = 'connecting'; } }
+function sendTask(ch) { let t = sends.get(ch); if (!t) { t = newTask('send', ch); t.active = true; sends.set(ch, t); } return t; }
+function pruneFinished() { for (const [k, t] of sends) if (TERMINAL.has(t.phase)) sends.delete(k); }
+function restartSend(ch, friend) {
+  pruneFinished();
+  const t = sendTask(ch);
+  if (friend) t.friend = friend;
+  t.active = true;
+  return t;
 }
 
-$('me').onclick = async () => {
-  const n = prompt('本机的名字（好友看到的就是它）', state.me.name);
-  if (!n || n === state.me.name) return;
-  try { await post('/api/me', { name: n }); refresh(); toast('改好了；已经加了的好友那边显示的还是旧名字，他们可以自己改'); } catch (e) { alert(errText(e)); }
-};
-
-$('picker').onchange = () => { if (pickFor && $('picker').files.length) sendFiles(pickFor, $('picker').files); };
-
-// 文件先经本机 HTTP 交给 p2pcp（临时目录），再由它发出去；交接的进度也显示
-function sendFiles(friend, files) {
-  const fd = new FormData();
-  fd.append('friend', friend);
-  let total = 0;
-  for (const f of files) { fd.append('file', f, f.name); total += f.size; }
-  const what = files.length === 1 ? files[0].name : `${files.length} 个文件`;
-  setPanel('send', `准备 ${what}（发给 ${friend}）`, '', 0, '');
-  const x = new XMLHttpRequest();
-  curSend = { xhr: x }; showCancel('send', true);
-  x.open('POST', '/api/send');
-  x.upload.onprogress = e => { if (e.lengthComputable) setPanel('send', `准备 ${what}（发给 ${friend}）`, '', e.loaded / e.total, `交给 P2P 直传：${(e.loaded / 1e6).toFixed(1)} / ${(e.total / 1e6).toFixed(1)} MB`); };
-  x.onload = () => {
-    const j = JSON.parse(x.responseText || '{}');
-    if (x.status !== 200) { setPanel('send', '失败：' + (j.human || j.error), 'bad', 0, j.action || ''); curSend = null; showCancel('send', false); }
-    else { sendTo[j.ch] = j.friend; curSend = { ch: j.ch }; }
-  };
-  x.onerror = () => { setPanel('send', '失败：交给 P2P 直传时出错（它还在运行吗？）', 'bad', 0, ''); curSend = null; showCancel('send', false); };
-  x.onabort = () => { setPanel('send', '已取消', 'off', 0, ''); curSend = null; showCancel('send', false); };
-  x.send(fd);
+/* ================= SSE ================= */
+function addLog(e) {
+  logLines.push(`${hms(e.at || Date.now())} [${e.ch || '-'}] ${e.line}`);
+  if (logLines.length > 400) logLines.splice(0, logLines.length - 400);
+  if (view === 'diag') renderLog();
 }
 
-// 右键「发送到」交过来的文件：不用再传一遍，直接从原处发
-async function sendPick(friend, pk) {
-  try {
-    const j = await post('/api/send', { friend, pick: pk.id });
-    sendTo[j.ch] = j.friend; curSend = { ch: j.ch }; showCancel('send', true);
-    setPanel('send', `连接 ${j.friend}……`, '', 0, '');
-  } catch (e) { setPanel('send', '失败：' + (e.human || e.error), 'bad', 0, e.action || ''); }
-  refresh();
-}
-$('fwOk').onclick = () => { localStorage.fwOk = 1; $('fwHint').hidden = true; };
-
-function showCancel(which, on) { $(which + 'Cancel').classList.toggle('on', on); }
-$('sendCancel').onclick = async () => {
-  const c = curSend;
-  if (!c) return showCancel('send', false);
-  if (c.xhr) return c.xhr.abort();
-  $('sendCancel').disabled = true;
-  try { await post('/api/cancel', { ch: c.ch }); } catch (e) { toast(errText(e)); }
-  $('sendCancel').disabled = false;
-};
-$('recvCancel').onclick = async () => {
-  if (!confirm('取消正在接收的文件？收了一半的部分会删掉，对方要重新发。')) return;
-  try { await post('/api/cancel', { ch: 'recv' }); } catch (e) { toast(errText(e)); }
-};
-
-function setPanel(which, text, cls, frac, detail) {
-  if (text !== null) { $(which + 'State').textContent = text; $(which + 'State').className = 'state ' + (cls || ''); }
-  if (frac !== null) $(which + 'Bar').style.width = (frac * 100).toFixed(1) + '%';
-  if (detail !== null) $(which + 'Detail').textContent = detail;
-}
-
-function addRecord(at, html) {
-  const box = $('records');
-  if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains('dim')) box.innerHTML = '';
-  const d = document.createElement('div');
-  d.className = 'rec';
-  d.innerHTML = `<span class="t">${hhmm(at)}</span>${html}`;
-  box.prepend(d);
-  while (box.children.length > 50) box.lastChild.remove();
-}
-
-const reasons = {};   // 通道 → 最近一条 @REASON
 function handle(e, live) {
-  if (e.seq <= lastSeq) return;
+  if (!e || typeof e.seq !== 'number' || e.seq <= lastSeq) return;
   lastSeq = e.seq;
-  const ch = e.ch, which = ch.startsWith('send') ? 'send' : ch === 'pair' ? 'join' : 'recv';
-  const line = e.line, f = line.split(' ');
-  // 日志卡片：进度以外的机器行（完整日志在缓存目录，诊断报告里有）
-  if (['@STATE', '@ERROR', '@CRASH', '@CANCELED'].includes(f[0])) {
-    const l = $('log');
-    l.textContent += `${new Date(e.at).toTimeString().slice(0, 8)} [${ch}] ${line.replace(/^@CANCELED (me|peer) /, '').replace(/^@\w+ /, '')}\n`;
-    const lines = l.textContent.split('\n'); if (lines.length > 80) l.textContent = lines.slice(-80).join('\n');
-    l.scrollTop = l.scrollHeight;
-  }
-  switch (f[0]) {
-    case '@TO': sendTo[ch] = line.slice(4); curSend = { ch }; showCancel('send', true); break; // 刷新页面后补回来的也算
-    case '@END': if (curSend && curSend.ch === ch) { curSend = null; showCancel('send', false); } break;
-    case '@CANCELED': {
-      const peer = f[1] === 'peer';
-      const t = peer ? '对方取消了' : '已取消';
-      setPanel(which, t, 'off', null, peer ? '' : (which === 'recv' ? '收了一半的部分已删掉' : ''));
-      if (which === 'recv') { showCancel('recv', false); recvJustDone = true; }
-      // 接收的文字里带着好友名（「收「小B」的文件：对方取消了」）
-      addRecord(e.at, `<span class="dim">${which === 'send' ? '发给 ' + esc(sendTo[ch] || '') + '：' + t : esc(f.slice(2).join(' '))}</span>`);
+  const ch = String(e.ch || ''), line = String(e.line || '');
+  const sp = line.indexOf(' '), cmd = sp < 0 ? line : line.slice(0, sp), rest = sp < 0 ? '' : line.slice(sp + 1);
+  const f = line.split(' ');
+  const which = ch.startsWith('send') ? 'send' : ch === 'pair' ? 'join' : 'recv';
+  const T = () => which === 'send' ? sendTask(ch) : recv;
+  if (cmd !== '@PROGRESS') addLog(e);
+
+  switch (cmd) {
+    case '@TO': restartSend(ch, rest); break; // 刷新页面后补回来的也算
+    case '@LINK': {
+      if (which === 'join') break;
+      if (which === 'recv') { recvFresh(); recvJustDone = false; }
+      const t = T(); t.link = f[1] || ''; t.via = f.slice(2).join(' ');
       break;
     }
     case '@STATE': {
-      const s = line.slice(7);
-      if (which === 'join') { $('joinState').textContent = s; break; }
-      if (which === 'recv' && s.startsWith('等待好友发送')) showCancel('recv', false);
-      if (which === 'recv' && recvJustDone && s.startsWith('等待好友发送')) break;
-      if (which === 'recv') recvJustDone = false;
-      setPanel(which, s, '', null, null);
+      if (which === 'join') { setPairState(rest, false, true); break; }
+      if (which === 'recv') {
+        const waiting = rest.startsWith('等待好友发送');
+        if (waiting) recv.cancelable = false;
+        if (waiting && recvJustDone) break;      // 别让「等待好友发送」冲掉刚完成/取消的结果
+        recvJustDone = false;
+        if (waiting) { resetRecv(); recv.stateText = rest; break; }
+        recvFresh(); recv.stateText = rest;
+        break;
+      }
+      const t = T(); t.stateText = rest; if (t.phase === 'upload') t.phase = 'connecting';
       break;
     }
     case '@PROGRESS': {
-      const done = +f[2], total = +f[3];
-      setPanel(which, null, null, total ? done / total : 0, `${(done / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB · ${f[4]} Mbps`);
-      if (which === 'recv' && live) showCancel('recv', true);
+      if (which === 'join') break;
+      let t;
+      if (which === 'recv') { recvJustDone = false; recvFresh(); t = recv; if (live) recv.cancelable = true; }
+      else { t = sendTask(ch); t.active = true; }
+      t.phase = 'progress'; t.done = +f[2] || 0; t.total = +f[3] || 0; t.mbps = +f[4] || 0;
+      const nm = f.slice(5).join(' '); if (nm) t.name = nm;
       break;
     }
     case '@DONE': {
-      const path = f.slice(5).join(' '), name = base(path);
-      const d = `${(+f[2] / 1e6).toFixed(1)} MB，用时 ${(+f[3]).toFixed(1)} 秒，平均 ${f[4]} Mbps`;
-      if (which === 'send') {
-        setPanel('send', `已发送 ${name}`, 'ok', 1, d);
-        addRecord(e.at, `已发送 <b>${esc(name)}</b> 给 ${esc(sendTo[ch] || '')} <span class="dim">${d}</span>`);
-      } else {
-        const from = base(path.slice(0, path.length - name.length - 1));
-        setPanel('recv', `已收到 ${name}`, 'ok', 1, `${d}\n已存到 ${path}`);
-        recvJustDone = true;
-        showCancel('recv', false);
-        addRecord(e.at, `收到 ${esc(from)} 发来的 <b>${esc(name)}</b> <span class="dim">${d}</span>`);
+      if (which === 'join') break;
+      const t = T(), path = f.slice(5).join(' '), nm = base(path);
+      t.phase = 'done'; t.size = +f[2] || 0; t.sec = +f[3] || 0; t.avg = +f[4] || 0; t.path = path;
+      if (nm) t.name = nm;
+      t.done = t.total = t.size || t.total;
+      if (which === 'recv') {
+        const from = base(path.slice(0, Math.max(0, path.length - nm.length - 1)));
+        if (from) t.friend = from;
+        recvJustDone = true; recv.cancelable = false;
       }
       break;
     }
     case '@REASON': {
-      const rest = line.split(' ').slice(2).join(' '), i = rest.indexOf('。');
-      reasons[ch] = { code: f[1], human: i < 0 ? rest : rest.slice(0, i), action: i < 0 ? '' : rest.slice(i + 1) };
+      const txt = f.slice(2).join(' '), i = txt.indexOf('。');
+      reasons[ch] = { code: f[1] || '', human: i < 0 ? txt : txt.slice(0, i), action: i < 0 ? '' : txt.slice(i + 1) };
       break;
     }
     case '@ERROR': {
       const r = reasons[ch]; delete reasons[ch];
-      const err = line.slice(7);
-      if (which === 'join') { $('joinState').textContent = r ? `${r.human}：${r.action}` : err; break; }
-      setPanel(which, '失败：' + (r ? r.human : err), 'bad', null, r ? `${r.action}\n（${err}，原因码 ${r.code}）` : '');
-      if (which === 'recv') showCancel('recv', false);
-      addRecord(e.at, `<span style="color:var(--red)">${which === 'send' ? '发给 ' + esc(sendTo[ch] || '') + ' 失败' : '接收失败'}</span>：${esc(r ? r.human : err)}`);
+      if (which === 'join') { setPairState(r ? (r.action ? `${r.human}：${r.action}` : r.human) : rest, true); break; }
+      const t = T();
+      t.phase = 'fail'; t.human = r ? r.human : ''; t.action = r ? r.action : ''; t.code = r ? r.code : ''; t.err = rest;
+      if (which === 'recv') recv.cancelable = false;
       break;
     }
-    case '@PICK': // 右键「发送到」交来了文件
-      refresh().then(() => { scrollTo(0, 0); if (live) toast('选一个好友，点「发给他」'); });
+    case '@CANCELED': {
+      if (which === 'join') break;
+      const t = T();
+      t.phase = 'canceled'; t.byPeer = f[1] === 'peer'; t.stateText = f.slice(2).join(' ');
+      t.note = !t.byPeer && which === 'recv' ? '收了一半的部分已经删掉' : '';
+      if (which === 'recv') { recv.cancelable = false; recvJustDone = true; }
+      break;
+    }
+    case '@CHECK': { if (which === 'join') break; try { T().check = JSON.parse(rest); } catch (err) { /* ignore */ } break; }
+    case '@RECORD': { try { upsertRecord(JSON.parse(rest)); } catch (err) { /* ignore */ } break; }
+    case '@RECORDS_CLEARED': records = []; renderRecords(); break;
+    case '@END': {
+      if (which !== 'send') break;
+      const t = sends.get(ch);
+      if (t) { t.active = false; if (!TERMINAL.has(t.phase)) t.phase = 'ended'; }
+      break;
+    }
+    case '@PICK':   // 右键「发送到」交来了文件
+      refresh().then(() => { setView('xfer'); flashPick(); if (live) toast('选一个好友，点「发给他」'); });
       break;
     case '@PAIRED':
-      if (live) { toast('加上新好友了'); $('inviteDlg').classList.remove('on'); }
+      if (live) { toast('加上新好友了', 'ok'); closeModal('invite'); }
       refresh();
       break;
   }
+  scheduleXfer();
 }
 
+let es = null, esRetry = null;
 function connect() {
-  const es = new EventSource('/api/events');
-  es.onmessage = m => handle(JSON.parse(m.data), true);
-  es.onerror = () => { $('recvState').textContent = '和 P2P 直传断开了（它退出了？），重连中……'; };
-  es.onopen = () => refresh().then(() => { for (const e of state.events) handle(e, false); });
+  if (quitting) return;
+  try { es = new EventSource('/api/events'); } catch (e) { setConn(false); esRetry = setTimeout(connect, 3000); return; }
+  es.onmessage = m => { let e; try { e = JSON.parse(m.data); } catch (err) { return; } handle(e, true); };
+  es.onopen = () => { setConn(true); refresh().then(replay); };
+  es.onerror = () => {
+    if (quitting) return;
+    setConn(false);
+    if (es.readyState === 2) { clearTimeout(esRetry); esRetry = setTimeout(connect, 3000); }
+  };
+}
+function replay() { if (state && Array.isArray(state.events)) for (const e of state.events) handle(e, false); }
+
+function setConn(ok) {
+  connected = ok;
+  const c = $('conn');
+  c.className = 'conn ' + (ok ? 'ok' : 'bad');
+  $('connText').textContent = ok ? '后台运行中 · 随时可以接收' : '和 P2P 直传断开了，重连中…';
+  $('connBanner').hidden = ok;
+  $('riPulse').hidden = !ok;
 }
 
-$('inviteBtn').onclick = async () => {
+/* ================= state ================= */
+async function refresh() {
+  let s;
   try {
-    const j = await post('/api/invite');
-    $('qr').src = j.qr; $('code').textContent = j.code;
-    $('inviteDlg').classList.add('on');
-    refresh();
-  } catch (e) { alert(errText(e)); }
-};
-$('copyBtn').onclick = async () => {
-  const text = '加我 P2P 直传好友：' + $('code').textContent;
-  try { await navigator.clipboard.writeText(text); toast('已复制，去微信里粘贴发给朋友'); }
-  catch { const r = document.createRange(); r.selectNode($('code')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('按 Ctrl+C 复制'); }
-};
-$('joinBtn').onclick = () => { $('joinText').value = ''; $('joinState').textContent = ''; $('joinDlg').classList.add('on'); $('joinText').focus(); };
-$('joinGo').onclick = async () => {
-  $('joinState').textContent = '连接邀请方……';
-  $('joinGo').disabled = true;
-  try {
-    const j = await post('/api/join', { code: $('joinText').value });
-    $('joinDlg').classList.remove('on');
-    toast(`已加好友「${j.name}」`);
-    refresh();
-  } catch (e) { $('joinState').textContent = errText(e); }
-  $('joinGo').disabled = false;
-};
-document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.remove('on'));
+    const r = await fetch('/api/state', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    s = await r.json();
+  } catch (e) { setConn(false); return; }
+  s.me = s.me || { name: '', id: '' };
+  s.friends = Array.isArray(s.friends) ? s.friends : [];
+  s.picks = Array.isArray(s.picks) ? s.picks : [];
+  state = s;
+  records = Array.isArray(s.records) ? s.records.filter(r => r && r.id).sort((a, b) => (b.at || 0) - (a.at || 0)) : [];
+  renderState();
+  renderRecords();
+  scheduleXfer();
+}
 
-$('autostart').onclick = async () => { try { await post('/api/autostart', { on: !state.autostart }); refresh(); } catch (e) { alert(errText(e)); } };
-$('quitBtn').onclick = async () => {
-  const busy = curSend || $('recvCancel').classList.contains('on');
-  if (!confirm((busy ? '正在传文件，退出会中断（下次对方重发时接着传）。\n\n' : '') + '退出 P2P 直传？退出后好友发来的文件收不到，下次从开始菜单打开。')) return;
-  try { await post('/api/quit'); } catch (e) { return alert(errText(e)); }
-  if (state.os !== 'windows') $('byeText').textContent = '好友发来的文件现在收不到了。下次用时从启动器打开「P2P 直传」，或者运行 p2p-direct app。';
-  $('byeDlg').classList.add('on');
-  // WebView2 窗口里：窗口跟着关（window_windows.go）；浏览器里关不了标签页，留着这句话
-  if (window.chrome && chrome.webview) setTimeout(() => chrome.webview.postMessage('close'), 1500);
+function renderState() {
+  const s = state, me = s.me;
+  $('meName').textContent = me.name || '本机';
+  $('meBtn').title = `${me.name || '本机'} — 点这里修改本机名称`;
+  $('meId').textContent = me.id || '';
+  $('meAv').textContent = (Array.from(String(me.name || 'P').trim())[0] || 'P').toUpperCase();
+  $('setName').textContent = me.name || '';
+  $('setId').textContent = me.id || '';
+  if (s.version) { $('ver').hidden = false; $('ver').textContent = 'v' + s.version; $('setVer').textContent = 'v' + s.version; }
+  const outDir = String(s.out || ''), sep = /\\/.test(outDir) || (s.os === 'windows' && !outDir.includes('/')) ? '\\' : '/';
+  const out = outDir.replace(/[\\/]+$/, '') + sep + '好友名';
+  $('outPath').textContent = out; $('setOut').textContent = out;
+  $('uploadSw').setAttribute('aria-checked', String(!!s.upload));
+  let fwOk = false; try { fwOk = !!localStorage.getItem('fwOk'); } catch (e) { /* ignore */ }
+  $('fwHint').hidden = !(s.os === 'windows' && !fwOk);
+  $('autoRow').hidden = s.autostart === null || s.autostart === undefined;
+  $('autoSw').setAttribute('aria-checked', String(!!s.autostart));
+  if (hasWV()) $('winWord').textContent = '窗口';
+  renderPick();
+  renderFriends();
+}
+
+const curPick = () => (state && state.picks.length) ? state.picks[state.picks.length - 1] : null; // 最新的那批
+
+function renderPick() {
+  const pk = curPick();
+  $('pickCard').hidden = !pk;
+  if (!pk) return;
+  const names = Array.isArray(pk.names) ? pk.names : [], n = names.length;
+  $('pickWhat').textContent = n === 0 ? '待发文件' : n <= 2 ? names.join('、') : `${names[0]} 等 ${n} 个文件`;
+  $('pickMeta').textContent = `${n || 1} 个文件 · ${fmtBytes(pk.size)} · 选一位好友发出去`;
+  const box = $('pickTargets');
+  if (!friendsSnap.length) { box.innerHTML = `<span class="lbl">还没有好友，先点左下角「邀请好友」</span>`; return; }
+  box.innerHTML = `<span class="lbl">发给谁：</span>` + friendsSnap.map((f, i) =>
+    `<button class="chip" data-pick-i="${i}" title="发给 ${esc(f.name)}">${avatar(f.name, f.id, 'sm')}<span>${esc(f.name)}</span></button>`).join('');
+}
+function flashPick() { const c = $('pickCard'); if (c.hidden) return; c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); $('scroll').scrollTop = 0; }
+
+function renderFriends() {
+  const fr = state ? state.friends : [];
+  friendsSnap = fr;
+  $('friendCount').textContent = fr.length ? String(fr.length) : '';
+  const box = $('friends');
+  if (!fr.length) {
+    box.innerHTML = `<div class="f-empty">${ic('users')}<b>还没有好友</b><span>点下面「邀请好友」把邀请码发给朋友，或者点「加好友」粘贴朋友给你的邀请码。</span></div>`;
+    renderPick();
+    return;
+  }
+  const pk = curPick();
+  box.innerHTML = fr.map((f, i) => `<div class="friend${pk ? ' picking' : ''}" role="button" tabindex="0" data-i="${i}" title="${esc(f.name)}${pk ? '' : ' — 点击选文件发送，或把文件拖到这里'}">
+      ${avatar(f.name, f.id)}
+      <div class="f-txt"><div class="f-name">${esc(f.name)}</div><div class="f-sub" data-fsub>${esc(f.id)}</div></div>
+      ${pk ? `<button class="btn btn-primary btn-xs f-pick" data-act="pick">发给他</button>`
+           : `<div class="f-acts"><button class="icon-btn" data-act="send" title="选文件发送" aria-label="选文件发送">${ic('send')}</button><button class="icon-btn" data-act="more" title="更多" aria-label="更多操作">${ic('more')}</button></div>`}
+    </div>`).join('') + (pk ? '' : `<div class="f-hint">点好友选文件发送，<br>或者把文件拖到好友身上</div>`);
+  box.querySelectorAll('.friend').forEach(row => row.setAttribute('data-drop', fr[+row.dataset.i].name));
+  renderPick();
+  updateFriendStatus();
+}
+
+function updateFriendStatus() {
+  const rows = $('friends').querySelectorAll('.friend');
+  rows.forEach(row => {
+    const f = friendsSnap[+row.dataset.i]; if (!f) return;
+    const sub = row.querySelector('[data-fsub]');
+    const t = [...sends.values()].find(x => busyPhase(x) && x.friend === f.name);
+    if (t) {
+      sub.classList.add('busy');
+      sub.textContent = t.phase === 'progress' && t.total ? `发送中 ${Math.floor(t.done / t.total * 100)}%` : t.phase === 'upload' ? '准备发送…' : '正在连接…';
+    } else { sub.classList.remove('busy'); sub.textContent = f.id; }
+  });
+}
+
+/* ================= records ================= */
+function upsertRecord(r) {
+  if (!r || !r.id) return;
+  const i = records.findIndex(x => x.id === r.id);
+  if (i >= 0) records[i] = r; else records.push(r);
+  records.sort((a, b) => (b.at || 0) - (a.at || 0));
+  if (records.length > 1000) records.length = 1000;
+  renderRecords();
+}
+const LINKS = { direct: ['直连', 'ok'], ipv6: ['IPv6 直连', 'ok'], relay: ['中继转发', 'warn'], upgraded: ['已升级直连', 'teal'] };
+function linkBadge(link, via) {
+  const L = LINKS[link]; if (!L) return '';
+  return `<span class="badge b-${L[1]}"${via ? ` title="经由 ${esc(via)}"` : ''}><i class="bd"></i>${L[0]}</span>`;
+}
+function recRow(r) {
+  const send = r.dir === 'send', st = r.status || 'ok';
+  const ico = st === 'ok' ? (send ? 'up' : 'down') : st === 'fail' ? 'alert' : 'minus';
+  const cls = st === 'ok' ? (send ? 'c-send' : 'c-recv') : st === 'fail' ? 'c-bad' : 'c-mute';
+  const meta = [`<span class="who">${send ? '发给' : '来自'} ${esc(r.friend || '未知')}</span>`, `<span>${fmtBytes(r.size)}</span>`];
+  if (st === 'ok' && +r.sec > 0) meta.push(`<span>${fmtDur(r.sec)}</span>`, `<span>${fmtMbps(r.mbps)}</span>`);
+  let badge = '';
+  if (st === 'ok') badge = linkBadge(r.link, r.via);
+  else if (st === 'fail') badge = `<span class="badge b-bad">没完成</span>`;
+  else if (st === 'canceled') badge = `<span class="badge b-mute">已取消</span>`;
+  else if (st === 'peer_canceled') badge = `<span class="badge b-mute">对方取消</span>`;
+  const why = st === 'fail' && (r.detail || r.reason) ? `<div class="r-why">${esc(r.detail || r.reason)}</div>` : '';
+  const open = r.path ? `<button class="icon-btn" data-open-rec="${esc(r.id)}" title="在文件夹中显示" aria-label="在文件夹中显示">${ic('folder')}</button>` : '';
+  return `<div class="rec"><span class="r-ico ${cls}">${ic(ico)}</span>
+    <div class="r-main"><div class="r-name">${esc(r.name || '未命名文件')}</div><div class="r-meta">${meta.join('')}${badge}</div>${why}</div>
+    <div class="r-side"><time title="${esc(fullTime(r.at || 0))}">${esc(relTime(r.at || 0))}</time>${open}</div></div>`;
+}
+function renderRecords() {
+  const n = records.length;
+  $('recBadge').hidden = !n; $('recBadge').textContent = n > 99 ? '99+' : String(n);
+  $('recentWrap').hidden = !n;
+  $('recentList').innerHTML = records.slice(0, 4).map(recRow).join('');
+  const list = recFilter === 'all' ? records : records.filter(r => r.dir === recFilter);
+  $('recCount').textContent = n ? `共 ${n} 条` : '';
+  $('clearRecs').hidden = !n;
+  $('recList').innerHTML = list.length ? list.map(recRow).join('')
+    : `<div class="empty-note">${ic('clock')}${n ? '这一类还没有记录' : '还没有收发记录，发出或收到的文件都会记在这里'}</div>`;
+}
+function onRecClick(e) {
+  const b = e.target.closest('[data-open-rec]'); if (!b) return;
+  const r = records.find(x => x.id === b.dataset.openRec); if (!r) return;
+  openPath(r.path);
+}
+$('recentList').addEventListener('click', onRecClick);
+$('recList').addEventListener('click', onRecClick);
+$('recFilter').addEventListener('click', e => {
+  const b = e.target.closest('[data-f]'); if (!b) return;
+  recFilter = b.dataset.f;
+  $('recFilter').querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  renderRecords();
+});
+$('clearRecs').onclick = async () => {
+  const ok = await ask({ title: '清空收发记录？', text: '只清空这里的列表，已经收到的文件不会删。', ok: '清空', danger: true });
+  if (!ok) return;
+  try { await post('/api/records/clear', {}); records = []; renderRecords(); toast('记录已清空', 'ok'); }
+  catch (e) { toast(errText(e), 'error'); }
 };
-$('upload').onclick = async () => { try { await post('/api/upload', { on: !state.upload }); refresh(); } catch (e) { alert(errText(e)); } };
+async function openPath(path) { try { await post('/api/open', { path: path || '' }); } catch (e) { toast(errText(e), 'error'); } }
+document.addEventListener('click', e => { if (e.target.closest('[data-open-root]')) openPath(''); });
+
+/* ================= transfer cards ================= */
+const cardEls = new Map();
+let xferQueued = false;
+function scheduleXfer() { if (xferQueued) return; xferQueued = true; Promise.resolve().then(() => { xferQueued = false; renderXfer(); }); }
+
+function makeCard(key) {
+  const el = document.createElement('article');
+  el.dataset.key = key;
+  el.innerHTML = `<div class="x-row"><div class="x-ico"></div><div class="x-main"><div class="x-name"></div><div class="x-sub"></div></div>
+    <div class="x-act"><span class="x-pct"></span><button class="btn btn-sm btn-outline-danger x-cancel">取消</button>
+    <button class="icon-btn x-close" title="关闭" aria-label="关闭">${ic('x')}</button></div></div>
+    <div class="x-bar"><i></i></div><div class="x-stats"></div><div class="x-msg"></div>
+    <details class="x-tech"><summary>${ic('chev')}<span></span></summary><dl class="kv"></dl></details><div class="x-foot"></div>`;
+  el.querySelector('.x-cancel').onclick = () => onCancel(el.dataset.key);
+  el.querySelector('.x-close').onclick = () => dismiss(el.dataset.key);
+  el.querySelector('.x-foot').addEventListener('click', e => {
+    if (e.target.closest('[data-act=open]')) { const t = el.dataset.key === 'recv' ? recv : sends.get(el.dataset.key); if (t) openPath(t.path); }
+  });
+  return el;
+}
+const show = (el, on) => { el.hidden = !on; };
+
+function paintCard(el, t) {
+  const q = s => el.querySelector(s);
+  const send = t.dir === 'send', ph = t.phase;
+  el.className = `card xfer ph-${ph} ${send ? 'd-send' : 'd-recv'}`;
+  const icoName = ph === 'done' ? 'check' : ph === 'fail' ? 'alert' : (ph === 'canceled' || ph === 'ended') ? 'minus' : send ? 'up' : 'down';
+  if (q('.x-ico').dataset.n !== icoName) { q('.x-ico').innerHTML = ic(icoName); q('.x-ico').dataset.n = icoName; }
+
+  const who = t.friend ? `<b>${esc(t.friend)}</b>` : '';
+  const badge = linkBadge(t.link, t.via);
+  const via = t.via && (ph === 'progress' || ph === 'connecting') ? `<span class="via">${esc(t.via)}</span>` : '';
+  let title = '', sub = [], stats = [], msg = '', bar = null, indet = false, pct = '';
+  const frac = t.total ? Math.min(1, t.done / t.total) : 0;
+
+  if (ph === 'upload') {
+    const f2 = t.upTotal ? Math.min(1, t.upLoaded / t.upTotal) : 0;
+    title = t.name; sub.push(`<span>发给 ${who}</span>`);
+    bar = f2; pct = Math.floor(f2 * 100);
+    stats.push(`<span>交给 P2P 直传</span>`, `<span class="em">${fmtBytes(t.upLoaded)} / ${fmtBytes(t.upTotal)}</span>`);
+  } else if (ph === 'connecting') {
+    title = t.name || (send ? (t.friend ? `发给 ${t.friend}` : '准备发送') : '有好友在发文件过来');
+    if (send && t.friend) sub.push(`<span>发给 ${who}</span>`); else if (!send) sub.push(`<span>${t.friend ? '来自 ' + who : '正在接收'}</span>`);
+    if (badge) sub.push(badge, via);
+    bar = 0; indet = true;
+    msg = esc(t.stateText || '正在连接…');
+  } else if (ph === 'progress') {
+    title = t.name || (send ? '正在发送' : '正在接收');
+    sub.push(send ? `<span>发给 ${who}</span>` : `<span>${t.friend ? '来自 ' + who : '正在接收'}</span>`);
+    if (badge) sub.push(badge, via);
+    bar = frac; pct = Math.floor(frac * 100);
+    stats.push(`<span class="em">${fmtBytes(t.done)} / ${fmtBytes(t.total)}</span>`, `<span>${fmtMbps(t.mbps)} · ${fmtMBs(t.mbps)}</span>`);
+    if (t.mbps > 0 && t.total > t.done) stats.push(`<span>剩余 ${fmtDur((t.total - t.done) * 8 / (t.mbps * 1e6))}</span>`);
+  } else if (ph === 'done') {
+    title = t.name || (send ? '已发送' : '已收到');
+    sub.push(send ? `<span>已发给 ${who || '好友'}</span>` : `<span>${t.friend ? '已收到 · 来自 ' + who : '已收到'}</span>`);
+    if (badge) sub.push(badge);
+    bar = 1;
+    stats.push(`<span class="em">${fmtBytes(t.size)}</span>`, `<span>用时 ${fmtDur(t.sec)}</span>`, `<span>平均 ${fmtMbps(t.avg)}</span>`);
+  } else if (ph === 'fail') {
+    const fallback = hasCJK(t.err) ? t.err : (send ? '没发出去' : '没收完');
+    title = t.human || fallback;
+    const bits = [];
+    if (send && t.friend) bits.push(`发给 ${who}`); else if (!send && t.friend) bits.push(`来自 ${who}`);
+    if (t.name) bits.push(esc(t.name));
+    sub.push(`<span>${bits.join(' · ') || (send ? '发送没完成' : '接收没完成')}</span>`);
+    msg = t.action ? esc(t.action) : (t.human || hasCJK(t.err) ? '' : '可以稍后再试一次；一直不行的话，去「诊断」生成一份报告。');
+  } else if (ph === 'canceled') {
+    title = t.byPeer ? '对方取消了' : '已取消';
+    const bits = [];
+    if (send && t.friend) bits.push(`发给 ${who}`);
+    if (t.name) bits.push(esc(t.name)); else if (!send && t.stateText) bits.push(esc(t.stateText));
+    if (bits.length) sub.push(`<span>${bits.join(' · ')}</span>`);
+    msg = esc(t.note);
+  } else if (ph === 'ended') {
+    title = t.name || '发送已结束';
+    if (t.friend) sub.push(`<span>发给 ${who}</span>`);
+  }
+
+  q('.x-name').textContent = title;
+  q('.x-sub').innerHTML = sub.join('');
+  show(q('.x-sub'), sub.length > 0);
+  const barEl = q('.x-bar');
+  show(barEl, bar !== null);
+  barEl.classList.toggle('indet', indet);
+  if (bar !== null) q('.x-bar i').style.width = (bar * 100).toFixed(1) + '%';
+  q('.x-stats').innerHTML = stats.join('');
+  show(q('.x-stats'), stats.length > 0);
+  q('.x-msg').innerHTML = msg;
+  show(q('.x-msg'), !!msg);
+  q('.x-pct').innerHTML = pct === '' ? '' : `${pct}<small>%</small>`;
+  show(q('.x-pct'), pct !== '');
+
+  // 取消 / 关闭
+  const canCancel = send ? (ph === 'upload' || (busyPhase(t) && t.active)) : (busyPhase(t) && t.cancelable);
+  const cb = q('.x-cancel');
+  show(cb, canCancel);
+  cb.disabled = !!t.canceling;
+  cb.textContent = t.canceling ? '正在取消…' : '取消';
+  show(q('.x-close'), TERMINAL.has(ph));
+
+  // 技术详情
+  const kv = [];
+  if (ph === 'fail') {
+    if (t.code) kv.push(['原因码', t.code]);
+    if (t.err) kv.push(['原始错误', t.err]);
+  }
+  if (t.via && (ph === 'done' || ph === 'fail')) kv.push(['连接地址', t.via]);
+  if (t.check && typeof t.check === 'object') {
+    const c = t.check, mode = v => (LINKS[v] ? LINKS[v][0] + ' (' + v + ')' : String(v));
+    if (c.actual) kv.push(['实际路径', mode(c.actual)]);
+    if (c.via && c.via !== t.via) kv.push(['经由', c.via]);
+    if (c.upgraded_via) kv.push(['升级后', c.upgraded_via]);
+    if (c.predict) kv.push(['预测路径', mode(c.predict)]);
+    if (c.wrong !== undefined && c.wrong !== null && c.wrong !== '') kv.push(['预测失准', c.wrong === true ? '是' : c.wrong === false ? '否' : String(c.wrong)]);
+  }
+  const det = q('.x-tech');
+  show(det, kv.length > 0);
+  if (kv.length) {
+    det.querySelector('summary span').textContent = ph === 'fail' ? '技术详情' : '连接详情';
+    det.querySelector('.kv').innerHTML = kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  }
+
+  // 底部操作
+  const foot = q('.x-foot');
+  if (!send && ph === 'done' && t.path) {
+    foot.innerHTML = `<span class="path">${esc(t.path)}</span><button class="btn btn-sm" data-act="open">${ic('folder')}打开所在位置</button>`;
+    show(foot, true);
+  } else { foot.innerHTML = ''; show(foot, false); }
+}
+
+function renderXfer() {
+  const list = $('xferList');
+  const tasks = [...sends.values()].sort((a, b) => a.born - b.born);
+  if (recv.phase !== 'idle') tasks.push(recv);
+  const keep = new Set();
+  tasks.forEach((t, i) => {
+    let el = cardEls.get(t.key);
+    if (!el) { el = makeCard(t.key); cardEls.set(t.key, el); }
+    keep.add(t.key);
+    paintCard(el, t);
+    if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+  });
+  for (const [k, el] of cardEls) if (!keep.has(k)) { el.remove(); cardEls.delete(k); }
+
+  const busy = tasks.filter(busyPhase).length;
+  $('xferHead').hidden = !tasks.length;
+  $('xferTitle').textContent = busy ? `进行中 · ${busy}` : '刚刚结束';
+  $('xferBadge').hidden = !busy; $('xferBadge').textContent = String(busy);
+  $('recvIdle').hidden = recv.phase !== 'idle';
+  renderEmpty(tasks.length === 0 && !curPick());
+  updateFriendStatus();
+}
+
+function renderEmpty(on) {
+  const box = $('xferEmpty');
+  if (!on || !state) { box.innerHTML = ''; box.dataset.k = ''; return; }
+  const k = state.friends.length ? 'drop' : 'start';
+  if (box.dataset.k === k) return;
+  box.dataset.k = k;
+  if (k === 'drop') {
+    box.innerHTML = `<div class="hero"><span class="hero-ico">${ic('upload')}</span><h3>把文件拖进窗口就能发</h3>
+      <p>拖到左边的好友身上直接松手，或者点一下好友选文件。走点对点直连，不经过云盘，也不限大小。</p></div>`;
+  } else {
+    box.innerHTML = `<div class="hero"><span class="hero-ico">${ic('users')}</span><h3>先加一位好友</h3>
+      <p>P2P 直传在两台设备之间直接传文件。加好友只需要做一次，之后随时互传。</p>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><b>邀请好友</b><span>生成二维码或邀请码，发给朋友</span></div>
+        <div class="step"><span class="n">2</span><b>对方加好友</b><span>朋友在 P2P 直传里扫码或粘贴邀请码</span></div>
+        <div class="step"><span class="n">3</span><b>拖文件发送</b><span>把文件拖到好友身上，点对点直传</span></div>
+      </div>
+      <div class="hero-acts"><button class="btn btn-primary" data-hero="invite">${ic('user-plus')}邀请好友</button><button class="btn" data-hero="join">${ic('link')}我有邀请码</button></div></div>`;
+  }
+}
+$('xferEmpty').addEventListener('click', e => {
+  const b = e.target.closest('[data-hero]'); if (!b) return;
+  if (b.dataset.hero === 'invite') doInvite(b); else showJoin();
+});
+
+async function onCancel(key) {
+  if (key === 'recv') {
+    const ok = await ask({ title: '取消正在接收的文件？', text: '收了一半的部分会删掉，对方要重新发。', ok: '删掉并取消', cancel: '继续接收', danger: true });
+    if (!ok) return;
+    try { await post('/api/cancel', { ch: 'recv' }); } catch (e) { toast(errText(e), 'error'); }
+    return;
+  }
+  const t = sends.get(key); if (!t) return;
+  if (t.xhr) { t.xhr.abort(); return; }
+  if (!t.ch || t.ch.startsWith('up:')) return;
+  t.canceling = true; scheduleXfer();
+  try { await post('/api/cancel', { ch: t.ch }); } catch (e) { toast(errText(e), 'error'); }
+  t.canceling = false; scheduleXfer();
+}
+function dismiss(key) {
+  if (key === 'recv') { if (TERMINAL.has(recv.phase)) { resetRecv(); recvJustDone = false; } }
+  else sends.delete(key);
+  scheduleXfer();
+}
+
+/* ================= sending ================= */
+function choose(name) { pickFor = name; const p = $('picker'); p.value = ''; p.click(); }
+$('picker').onchange = () => { if (pickFor && $('picker').files.length) sendFiles(pickFor, $('picker').files); };
+
+// 文件先经本机 HTTP 交给 p2pcp（临时目录），再由它发出去；交接进度也显示
+function sendFiles(friend, fileList) {
+  const files = Array.from(fileList || []); if (!files.length) return;
+  const fd = new FormData();
+  fd.append('friend', friend);
+  let total = 0;
+  for (const f of files) { fd.append('file', f, f.name); total += f.size; }
+  pruneFinished();
+  const key = 'up:' + (++upN), t = newTask('send', key);
+  t.friend = friend; t.phase = 'upload'; t.active = true; t.upTotal = total;
+  t.name = files.length === 1 ? files[0].name : `${files[0].name} 等 ${files.length} 个文件`;
+  const x = new XMLHttpRequest();
+  t.xhr = x; sends.set(key, t);
+  x.open('POST', '/api/send');
+  x.upload.onprogress = e => { if (e.lengthComputable) { t.upLoaded = e.loaded; t.upTotal = e.total; scheduleXfer(); } };
+  x.onload = () => {
+    let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch (err) { /* ignore */ }
+    t.xhr = null;
+    if (x.status !== 200 || !j.ch) {
+      t.phase = 'fail'; t.active = false;
+      t.human = j.human || (hasCJK(j.error) ? j.error : '没能交给 P2P 直传');
+      t.action = j.action || ''; t.err = j.error && j.error !== t.human ? j.error : (x.status !== 200 ? 'HTTP ' + x.status : '');
+      scheduleXfer(); return;
+    }
+    adoptChannel(key, j.ch, j.friend);
+  };
+  x.onerror = () => { t.xhr = null; t.phase = 'fail'; t.active = false; t.human = '交给 P2P 直传时出错'; t.action = '它还在运行吗？重新打开 P2P 直传后再试一次。'; scheduleXfer(); };
+  x.onabort = () => { t.xhr = null; t.phase = 'canceled'; t.active = false; t.byPeer = false; t.note = '还没开始发，什么都没有传出去'; scheduleXfer(); };
+  x.send(fd);
+  setView('xfer');
+  scheduleXfer();
+}
+function adoptChannel(key, ch, friend) {
+  const up = sends.get(key); if (!up) return;
+  sends.delete(key);
+  const ex = sends.get(ch);
+  if (ex && !TERMINAL.has(ex.phase)) {      // 事件流比 XHR 响应先到了
+    if (!ex.friend) ex.friend = friend || up.friend;
+    if (!ex.name) ex.name = up.name;
+  } else {
+    up.key = up.ch = ch; up.phase = 'connecting'; up.friend = friend || up.friend; up.stateText = `连接 ${up.friend}……`; up.active = true;
+    sends.set(ch, up);
+  }
+  scheduleXfer();
+}
+// 右键「发送到」交过来的文件：不用再传一遍，直接从原处发
+async function sendPick(friend, pk) {
+  try {
+    const j = await post('/api/send', { friend, pick: pk.id });
+    const t = restartSend(j.ch, j.friend || friend);
+    if (t.phase === 'connecting' && !t.stateText) t.stateText = `连接 ${t.friend}……`;
+    if (!t.name && Array.isArray(pk.names) && pk.names.length) t.name = pk.names.length === 1 ? pk.names[0] : `${pk.names[0]} 等 ${pk.names.length} 个文件`;
+  } catch (e) {
+    pruneFinished();
+    const t = newTask('send', 'err:' + (++upN));
+    t.friend = friend; t.phase = 'fail'; t.human = e.human || (hasCJK(e.error) ? e.error : '没发出去'); t.action = e.action || ''; t.err = e.human ? (e.error || '') : (hasCJK(e.error) ? '' : (e.error || ''));
+    sends.set(t.key, t);
+  }
+  scheduleXfer();
+  refresh();
+}
+
+/* ================= friends interactions ================= */
+$('friends').addEventListener('click', e => {
+  const row = e.target.closest('.friend'); if (!row) return;
+  const f = friendsSnap[+row.dataset.i]; if (!f) return;
+  const act = e.target.closest('[data-act]');
+  if (act && act.dataset.act === 'more') { e.stopPropagation(); friendMenu(f.name, act, row); return; }
+  const pk = curPick();
+  if (pk) { sendPick(f.name, pk); return; }
+  choose(f.name);
+});
+$('friends').addEventListener('keydown', e => {
+  if (e.target.classList && e.target.classList.contains('friend') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); }
+  if (e.target.classList && e.target.classList.contains('friend') && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
+    e.preventDefault(); const f = friendsSnap[+e.target.dataset.i]; if (f) friendMenu(f.name, e.target, e.target);
+  }
+});
+$('friends').addEventListener('contextmenu', e => {
+  const row = e.target.closest('.friend'); if (!row || curPick()) return;
+  e.preventDefault(); const f = friendsSnap[+row.dataset.i]; if (f) friendMenu(f.name, { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }) }, row, true);
+});
+$('pickTargets').addEventListener('click', e => {
+  const b = e.target.closest('[data-pick-i]'); if (!b) return;
+  const f = friendsSnap[+b.dataset.pickI], pk = curPick(); if (f && pk) sendPick(f.name, pk);
+});
+$('pickDrop').onclick = async () => {
+  const pk = curPick(); if (!pk) return;
+  try { await post('/api/unpick', { id: pk.id }); } catch (e) { toast(errText(e), 'error'); }
+  refresh();
+};
+$('fwOk').onclick = () => { try { localStorage.setItem('fwOk', '1'); } catch (e) { /* ignore */ } $('fwHint').hidden = true; };
+
+let menuEl = null, menuRow = null;
+function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } if (menuRow) { menuRow.classList.remove('menu-open'); menuRow = null; } }
+function openMenu(anchor, items, row, atPoint) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.setAttribute('role', 'menu');
+  for (const it of items) {
+    if (it === '-') { const s = document.createElement('div'); s.className = 'menu-sep'; m.appendChild(s); continue; }
+    const b = document.createElement('button');
+    b.className = 'menu-item' + (it.danger ? ' danger' : ''); b.setAttribute('role', 'menuitem');
+    b.innerHTML = ic(it.icon);
+    const s = document.createElement('span'); s.textContent = it.label; b.appendChild(s);
+    b.onclick = () => { closeMenu(); it.run(); };
+    m.appendChild(b);
+  }
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+  let x = atPoint ? r.left : r.right - mw, y = r.bottom + 4;
+  x = Math.max(8, Math.min(x, innerWidth - mw - 8));
+  if (y + mh > innerHeight - 8) y = Math.max(8, r.top - mh - 4);
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+  menuEl = m;
+  if (row) { menuRow = row; row.classList.add('menu-open'); }
+  const first = m.querySelector('button'); if (first) first.focus();
+}
+document.addEventListener('mousedown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+window.addEventListener('blur', closeMenu);
+window.addEventListener('resize', closeMenu);
+function friendMenu(name, anchor, row, atPoint) {
+  openMenu(anchor, [
+    { label: '发送文件…', icon: 'send', run: () => choose(name) },
+    { label: '改名', icon: 'edit', run: () => renameFriend(name) },
+    '-',
+    { label: '删除好友', icon: 'trash', danger: true, run: () => removeFriend(name) },
+  ], row, atPoint);
+}
+function renameFriend(name) {
+  askText({
+    title: '给好友改名', desc: `现在叫「${name}」，改个你认得出的名字。只改这边的显示。`, value: name, ok: '保存',
+    submit: async v => {
+      if (v === name) return;
+      await post('/api/friend', { op: 'rename', name, to: v });
+      await refresh(); toast('改好了', 'ok');
+    },
+  });
+}
+async function removeFriend(name) {
+  const ok = await ask({ title: `删除好友「${name}」？`, text: '删了之后他发来的文件这边不再接收，要重新加好友才行。', ok: '删除', danger: true });
+  if (!ok) return;
+  try { await post('/api/friend', { op: 'rm', name }); await refresh(); toast(`已删除「${name}」`, 'ok'); }
+  catch (e) { toast(errText(e), 'error'); }
+}
+function renameMe() {
+  if (!state) return;
+  askText({
+    title: '修改本机名称', desc: '好友看到的就是这个名字。', value: state.me.name || '', ok: '保存',
+    submit: async v => {
+      if (v === state.me.name) return;
+      await post('/api/me', { name: v });
+      await refresh(); toast('改好了；已经加了的好友那边显示的还是旧名字，他们可以自己改', 'ok');
+    },
+  });
+}
+$('meBtn').onclick = renameMe;
+$('renameMe').onclick = renameMe;
+
+/* ================= invite / join ================= */
+function setPairState(text, bad, busy) {
+  for (const el of pairEls) {
+    el.hidden = !text;
+    el.className = 'pair-state' + (bad ? ' bad' : '');
+    el.innerHTML = (busy && !bad ? '<span class="spin"></span>' : bad ? ic('alert') : '') ;
+    const s = document.createElement('span'); s.textContent = text; el.appendChild(s);
+  }
+}
+async function doInvite(btn) {
+  if (btn) btn.disabled = true;
+  try { const j = await post('/api/invite'); showInvite(j); refresh(); }
+  catch (e) { toast(errText(e), 'error'); }
+  if (btn) btn.disabled = false;
+}
+$('inviteBtn').onclick = () => doInvite($('inviteBtn'));
+function showInvite(j) {
+  const body = document.createElement('div');
+  body.innerHTML = `<div class="invite"><div class="qr-wrap"><img alt="邀请二维码"></div><div>
+      <p>朋友在身边就用手机相机扫码；不在身边就把邀请码发给他，他在 P2P 直传里点「加好友」粘贴。</p>
+      <div class="code-box"><code></code><button class="btn btn-sm" data-copy>${ic('copy')}复制</button></div>
+      <div class="hint-line">${ic('clock')}<span>24 小时内有效，用一次就作废。这个窗口开不开都行，后台会一直等他。</span></div>
+      <div class="pair-state" hidden></div></div></div>`;
+  const img = body.querySelector('img');
+  if (typeof j.qr === 'string' && j.qr.startsWith('data:image/')) img.src = j.qr; else body.querySelector('.qr-wrap').hidden = true;
+  body.querySelector('code').textContent = j.code || '';
+  const ps = body.querySelector('.pair-state'); pairEls.add(ps);
+  const copy = async () => {
+    const text = '加我 P2P 直传好友：' + (j.code || '');
+    try { await navigator.clipboard.writeText(text); toast('已复制，去微信里粘贴发给朋友', 'ok'); }
+    catch (e) {
+      const r = document.createRange(); r.selectNodeContents(body.querySelector('code'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      toast(`已选中邀请码，按 ${isMac ? '⌘C' : 'Ctrl+C'} 复制`);
+    }
+  };
+  body.querySelector('[data-copy]').onclick = copy;
+  openModal({ id: 'invite', title: '邀请好友', body, wide: true,
+    actions: [{ label: '完成', kind: 'quiet' }, { label: '复制邀请码', kind: 'primary', primary: true, keep: true, icon: 'copy', run: copy }],
+    onClose: () => pairEls.delete(ps) });
+}
+function showJoin() {
+  const body = document.createElement('div');
+  body.innerHTML = `<p>粘贴朋友发来的邀请码（<span class="mono">p2pcp://join/…</span>，夹在别的字里也行）。</p>
+    <textarea class="field" rows="4" placeholder="p2pcp://join/…" spellcheck="false" aria-label="邀请码"></textarea><div class="pair-state" hidden></div>`;
+  const ta = body.querySelector('textarea'), ps = body.querySelector('.pair-state');
+  pairEls.add(ps);
+  openModal({ id: 'join', title: '加好友', body,
+    actions: [{ label: '取消', kind: 'quiet' }, { label: '加好友', kind: 'primary', primary: true, keep: true, run: async (m, btn) => {
+      const code = ta.value.trim();
+      if (!code) { setPairState('先把邀请码粘贴进来', true); ta.focus(); return; }
+      setPairState('连接邀请方……', false, true);
+      btn.disabled = true;
+      try {
+        const j = await post('/api/join', { code });
+        m.close(); toast(`已加好友「${j.name}」`, 'ok'); refresh();
+      } catch (e) { setPairState(e.human ? `${e.human}：${e.action || ''}${e.error ? '\n（' + e.error + '）' : ''}` : errText(e), true); }
+      btn.disabled = false;
+    } }],
+    onClose: () => pairEls.delete(ps), focus: ta });
+}
+$('joinBtn').onclick = showJoin;
+
+/* ================= modal ================= */
+const modals = [];
+function openModal({ id, title, body, actions = [], wide, onClose, focus }) {
+  if (id) closeModal(id);
+  closeMenu();
+  const prev = document.activeElement;
+  const wrap = document.createElement('div');
+  wrap.className = 'layer';
+  wrap.innerHTML = `<div class="dlg${wide ? ' wide' : ''}" role="dialog" aria-modal="true"><div class="dlg-head"><h3></h3>
+    <button class="icon-btn" data-x aria-label="关闭">${ic('x')}</button></div><div class="dlg-body"></div><div class="dlg-acts"></div></div>`;
+  wrap.querySelector('h3').textContent = title;
+  const dlg = wrap.querySelector('.dlg');
+  dlg.setAttribute('aria-label', title);
+  const bodyEl = wrap.querySelector('.dlg-body');
+  if (typeof body === 'string') { const p = document.createElement('p'); p.textContent = body; bodyEl.appendChild(p); } else if (body) bodyEl.appendChild(body);
+  const m = { id, el: wrap, closed: false, primary: null };
+  m.close = () => {
+    if (m.closed) return; m.closed = true;
+    const i = modals.indexOf(m); if (i >= 0) modals.splice(i, 1);
+    wrap.classList.remove('on');
+    setTimeout(() => wrap.remove(), 170);
+    if (onClose) onClose();
+    if (prev && prev.focus && document.contains(prev)) prev.focus();
+  };
+  const acts = wrap.querySelector('.dlg-acts');
+  for (const a of actions) {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (a.kind === 'primary' ? 'btn-primary' : a.kind === 'danger' ? 'btn-danger' : 'btn-quiet');
+    if (a.icon) b.innerHTML = ic(a.icon);
+    b.appendChild(document.createTextNode(a.label));
+    b.onclick = async () => { if (a.run) await a.run(m, b); if (!a.keep) m.close(); };
+    if (a.primary) m.primary = b;
+    acts.appendChild(b);
+  }
+  if (!actions.length) acts.hidden = true;
+  wrap.querySelector('[data-x]').onclick = () => m.close();
+  let downOnBackdrop = false;
+  wrap.addEventListener('mousedown', e => { downOnBackdrop = e.target === wrap; });
+  wrap.addEventListener('click', e => { if (e.target === wrap && downOnBackdrop) m.close(); });
+  wrap.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || !m.primary) return;
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || (tag === 'TEXTAREA' && !e.shiftKey)) { e.preventDefault(); if (!m.primary.disabled) m.primary.click(); }
+  });
+  document.body.appendChild(wrap);
+  modals.push(m);
+  void wrap.offsetWidth; wrap.classList.add('on');
+  const fEl = focus || bodyEl.querySelector('input, textarea') || m.primary;
+  if (fEl) { fEl.focus(); if (fEl.select && fEl.tagName === 'INPUT') fEl.select(); }
+  return m;
+}
+function closeModal(id) { for (const m of modals.slice()) if (m.id === id) m.close(); }
+function ask({ title, text, warn, ok = '确定', cancel = '取消', danger }) {
+  return new Promise(res => {
+    let v = false;
+    const body = document.createElement('div');
+    if (warn) { const c = document.createElement('div'); c.className = 'callout'; c.innerHTML = ic('alert'); const s = document.createElement('span'); s.textContent = warn; c.appendChild(s); body.appendChild(c); }
+    if (text) { const p = document.createElement('p'); p.textContent = text; body.appendChild(p); }
+    openModal({ title, body, actions: [{ label: cancel, kind: 'quiet' }, { label: ok, kind: danger ? 'danger' : 'primary', primary: true, run: () => { v = true; } }],
+      onClose: () => res(v) });
+  });
+}
+function askText({ title, desc, value, ok = '确定', submit }) {
+  const body = document.createElement('div');
+  if (desc) { const p = document.createElement('p'); p.textContent = desc; body.appendChild(p); }
+  const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'field'; inp.value = value || ''; inp.maxLength = 64; inp.setAttribute('aria-label', title);
+  const err = document.createElement('div'); err.className = 'field-err'; err.hidden = true;
+  body.appendChild(inp); body.appendChild(err);
+  openModal({ title, body, actions: [{ label: '取消', kind: 'quiet' }, { label: ok, kind: 'primary', primary: true, keep: true, run: async (m, btn) => {
+    const v = inp.value.trim();
+    if (!v) { err.hidden = false; err.textContent = '名字不能是空的'; inp.focus(); return; }
+    btn.disabled = true; err.hidden = true;
+    try { await submit(v); m.close(); } catch (e) { err.hidden = false; err.textContent = errText(e); inp.focus(); }
+    btn.disabled = false;
+  } }] });
+}
+
+/* ================= toast ================= */
+function toast(msg, kind) {
+  const box = $('toasts'), t = document.createElement('div');
+  t.className = 'toast t-' + (kind || 'info');
+  t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  t.innerHTML = ic(kind === 'ok' ? 'check' : kind === 'error' ? 'alert' : 'info');
+  const s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
+  box.appendChild(t);
+  while (box.children.length > 3) box.firstChild.remove();
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 220); }, kind === 'error' ? 5200 : 3500);
+}
+
+/* ================= views ================= */
+function setView(v) {
+  if (!document.getElementById('v-' + v)) return;
+  view = v;
+  document.querySelectorAll('.tabs [data-view]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === v)));
+  ['xfer', 'records', 'diag', 'settings'].forEach(k => { $('v-' + k).hidden = k !== v; });
+  $('scroll').scrollTop = 0;
+  if (v === 'diag') renderLog();
+  if (v === 'records') renderRecords();
+}
+document.querySelectorAll('.tabs [data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+document.addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g) setView(g.dataset.goto); });
+
+function renderLog() {
+  const el = $('log'), atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  el.textContent = logLines.length ? logLines.join('\n') : '还没有日志';
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+$('copyLog').onclick = async () => {
+  try { await navigator.clipboard.writeText(logLines.join('\n')); toast('日志已复制', 'ok'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('log')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast(`已选中日志，按 ${isMac ? '⌘C' : 'Ctrl+C'} 复制`); }
+};
+
+/* ================= settings / diag ================= */
+async function flip(sw, url, key) {
+  if (!state) return;
+  const to = !state[key];
+  sw.setAttribute('aria-checked', String(to)); sw.disabled = true;
+  try { await post(url, { on: to }); await refresh(); }
+  catch (e) { sw.setAttribute('aria-checked', String(!to)); toast(errText(e), 'error'); }
+  sw.disabled = false;
+}
+$('uploadSw').onclick = () => flip($('uploadSw'), '/api/upload', 'upload');
+$('autoSw').onclick = () => flip($('autoSw'), '/api/autostart', 'autostart');
+
 $('reportBtn').onclick = async () => {
-  $('reportOut').textContent = '正在生成（要现测一次网络，十几秒）……';
+  const btn = $('reportBtn'), out = $('reportOut');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>生成中…';
+  out.hidden = false;
+  out.innerHTML = `<div class="r-line"><span class="spin"></span><span>正在现测一次网络，大概要十几秒……</span></div>`;
   try {
     const j = await post('/api/report');
-    $('reportOut').innerHTML = `已生成：<a class="link" href="/api/report?name=${encodeURIComponent(j.name)}">下载诊断报告</a>（也存在 ${esc(j.path)}），发给我就行`;
-  } catch (e) { $('reportOut').textContent = errText(e); }
+    out.innerHTML = `<div class="r-line">${ic('check', 'ok-ico')}<div><b style="color:var(--text)">报告已生成</b>，下载后发给开发者就行<div class="path"></div></div></div>
+      <div class="report-acts"><a class="btn btn-sm btn-primary" download>${ic('download')}下载报告</a><button class="btn btn-sm" data-rep-open>${ic('folder')}打开所在位置</button></div>`;
+    out.querySelector('.path').textContent = '也存在 ' + (j.path || '');
+    const a = out.querySelector('a');
+    a.setAttribute('href', '/api/report?name=' + encodeURIComponent(j.name || ''));
+    a.setAttribute('download', j.name || 'report.txt');
+    out.querySelector('[data-rep-open]').onclick = () => openPath(j.path || '');
+  } catch (e) {
+    out.innerHTML = `<div class="r-line bad">${ic('alert')}<span></span></div>`;
+    out.querySelector('span').textContent = errText(e);
+  }
+  btn.disabled = false; btn.textContent = '重新生成';
 };
 
+$('quitBtn').onclick = async () => {
+  const busy = [...sends.values()].some(busyPhase) || recv.cancelable || recv.phase === 'progress';
+  const win = state && state.os === 'windows';
+  const ok = await ask({
+    title: '退出 P2P 直传？',
+    warn: busy ? '正在传文件，退出会中断（下次对方重发时接着传）。' : '',
+    text: `退出后好友发来的文件就收不到了，下次用时从${win ? '开始菜单' : '启动器'}打开。`,
+    ok: '退出', cancel: '先不退', danger: true,
+  });
+  if (!ok) return;
+  try { await post('/api/quit'); } catch (e) { toast(errText(e), 'error'); return; }
+  quitting = true;
+  if (es) es.close();
+  clearTimeout(esRetry);
+  const bye = document.createElement('div');
+  bye.className = 'bye';
+  bye.innerHTML = `<svg class="logo" aria-hidden="true"><use href="#logo"/></svg><h2>P2P 直传已退出</h2><p></p>`;
+  bye.querySelector('p').textContent = win ? '好友发来的文件现在收不到了。下次用时从开始菜单打开「P2P 直传」。'
+    : '好友发来的文件现在收不到了。下次用时从启动器打开「P2P 直传」，或者运行 p2p-direct app。';
+  document.body.appendChild(bye);
+  modals.slice().forEach(m => m.close());
+  // WebView2 窗口里：窗口跟着关；浏览器里关不了标签页，留着这句话
+  if (hasWV()) setTimeout(() => wv('close'), 1500);
+};
+
+/* ================= global drag & drop ================= */
+let dragDepth = 0, dropHover = null;
+const isFileDrag = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+function startDrag() {
+  closeMenu();
+  const fr = friendsSnap, zone = $('dzInner'), tg = $('dzTargets');
+  zone.removeAttribute('data-drop');
+  if (!fr.length) {
+    $('dzTitle').textContent = '还没有可以发的好友';
+    $('dzSub').textContent = '先点左下角「邀请好友」，加上好友后就能拖文件发送了';
+    tg.innerHTML = '';
+  } else if (fr.length === 1) {
+    $('dzTitle').textContent = `松手发给 ${fr[0].name}`;
+    $('dzSub').textContent = '文件会走点对点直连发过去';
+    tg.innerHTML = '';
+    zone.setAttribute('data-drop', fr[0].name);
+  } else {
+    $('dzTitle').textContent = '松手发给谁？';
+    $('dzSub').textContent = '拖到下面的好友上松手，或者拖到左边的好友列表里';
+    tg.innerHTML = fr.map((f, i) => `<div class="dz-t" data-dz="${i}">${avatar(f.name, f.id, 'lg')}<span>${esc(f.name)}</span></div>`).join('');
+    tg.querySelectorAll('[data-dz]').forEach(el => el.setAttribute('data-drop', fr[+el.dataset.dz].name));
+  }
+  document.body.classList.add('dragging');
+}
+function endDrag() { dragDepth = 0; setDropHover(null); document.body.classList.remove('dragging'); }
+function setDropHover(el) { if (dropHover === el) return; if (dropHover) dropHover.classList.remove('drop-hover'); dropHover = el; if (el) el.classList.add('drop-hover'); }
+const dropTarget = e => (e.target && e.target.closest) ? e.target.closest('[data-drop]') : null;
+window.addEventListener('dragenter', e => { if (!isFileDrag(e) || quitting) return; e.preventDefault(); if (dragDepth++ === 0) startDrag(); });
+window.addEventListener('dragleave', e => { if (!isFileDrag(e)) return; if (--dragDepth <= 0) endDrag(); });
+window.addEventListener('dragover', e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  const t = dropTarget(e);
+  e.dataTransfer.dropEffect = t ? 'copy' : 'none';
+  setDropHover(t);
+});
+window.addEventListener('drop', e => {
+  if (!isFileDrag(e)) return;
+  e.preventDefault();
+  const t = dropTarget(e), files = e.dataTransfer.files;
+  endDrag();
+  if (t && files && files.length) sendFiles(t.getAttribute('data-drop'), files);
+});
+
+/* ================= keyboard ================= */
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (menuEl) { closeMenu(); e.preventDefault(); return; }
+    if (modals.length) { modals[modals.length - 1].close(); e.preventDefault(); return; }
+    if (document.body.classList.contains('dragging')) endDrag();
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-4]$/.test(e.key) && !modals.length) {
+    e.preventDefault(); setView(['xfer', 'records', 'diag', 'settings'][+e.key - 1]);
+  }
+});
+
+/* ================= boot ================= */
+setInterval(() => { if (records.length) renderRecords(); }, 60e3);
+refresh().then(replay);
 connect();
 </script>
 </body>

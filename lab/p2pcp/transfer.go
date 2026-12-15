@@ -161,6 +161,7 @@ func send(o opts, paths []string) error {
 // sendSession 打一次洞（l 非空时直接用它），把 files 依次发完；发完一个就从 files 里去掉，重连时从没发完的接着来。
 // 走中继时后台在打洞，打通了就关掉中继、返回那条直连（up），send 在它上面重开会话
 func sendSession(o opts, files *[]string, l *link) (progressed bool, up *link, err error) {
+	upgraded := l != nil
 	var total int64
 	for _, p := range *files {
 		if fi, err := os.Stat(p); err == nil {
@@ -205,6 +206,7 @@ func sendSession(o opts, files *[]string, l *link) (progressed bool, up *link, e
 	}()
 	logLinked(l)
 	o.rep.state("已连上 " + l.via())
+	o.rep.linkMode(linkModeOf(l, upgraded), l.peer.String())
 	if l.relayed {
 		n = 1 // 中继只有 3M，多开连接只会互相抢
 	}
@@ -586,8 +588,9 @@ func lockFID(fid string) (unlock func()) {
 func recvSession(o opts, l *link) error {
 	o.x = newXfer("recv:"+o.friend, "recv", o.friend)
 	defer o.x.end()
+	upgraded := false
 	for {
-		next, err := recvOne(o, l)
+		next, err := recvOne(o, l, upgraded)
 		if isCanceled(err) {
 			if next != nil {
 				next.close()
@@ -607,13 +610,14 @@ func recvSession(o opts, l *link) error {
 			return err
 		}
 		l = next
+		upgraded = true
 	}
 }
 
 // recvOne 在一个链接上收：除了第一条连接，对方还会在同一个洞上开别的连接，都在后台接着；
 // 每条连接上的单向流是数据块，写进当前文件。走中继时同时挂在升级房间里等（waitUpgrade），
 // 中继会话断开时对方已经在直连上连过来了，就返回那条直连
-func recvOne(o opts, l *link) (next *link, err error) {
+func recvOne(o opts, l *link, upgraded bool) (next *link, err error) {
 	stop := make(chan struct{})
 	up := waitUpgrade(o, l, stop)
 	t0 := time.Now()
@@ -633,7 +637,7 @@ func recvOne(o opts, l *link) (next *link, err error) {
 	defer l.close()
 	defer close(stop)
 	defer o.x.watch(l)()
-	if err = serveLink(o, l); err != nil && l.relayed && !o.x.canceled() && !peerCanceled(err) {
+	if err = serveLink(o, l, upgraded); err != nil && l.relayed && !o.x.canceled() && !peerCanceled(err) {
 		// 发送端是先接上直连、再关中继的，所以这边中继一断，直连多半已经在等着了；留几秒给最后的认证
 		select {
 		case next = <-up:
@@ -645,9 +649,10 @@ func recvOne(o opts, l *link) (next *link, err error) {
 	return nil, err
 }
 
-func serveLink(o opts, l *link) error {
+func serveLink(o opts, l *link, upgraded bool) error {
 	logLinked(l)
 	o.rep.state("已连上 " + l.via())
+	o.rep.linkMode(linkModeOf(l, upgraded), l.peer.String())
 	var cur atomic.Pointer[inFile]
 	dataLoop := func(c *quic.Conn) {
 		for {
