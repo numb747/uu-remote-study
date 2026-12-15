@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 与桌面端色板（reference/app_theme_tokens.css.html）同源：只放启动窗口和系统栏要用的几种，界面其余颜色在 ThemePalette.java -->
+<resources>
+    <color name="p2p_light_bg">#FAFAFB</color>
+    <color name="p2p_light_accent">#4A5CF0</color>
+    <color name="p2p_dark_bg">#101115</color>
+    <color name="p2p_dark_accent">#5267F2</color>
+    <!-- 品牌渐变（apps/assets/appicon.svg） -->
+    <color name="p2p_brand_start">#7067FF</color>
+    <color name="p2p_brand_end">#2C8CF4</color>
+</resources>

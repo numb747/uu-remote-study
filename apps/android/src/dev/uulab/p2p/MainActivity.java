@@ -1,36 +1,37 @@
 package dev.uulab.p2p;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.os.PowerManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.ImageView;
+import android.view.View;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.view.WindowManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -39,8 +40,11 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
@@ -52,254 +56,105 @@ import java.util.function.Consumer;
  *   接收：后台服务 P2PService 常驻 p2pcp serve，收完挪进「下载/P2P直传/好友名」
  *   诊断：失败时显示原因码对应的人话和动作（@REASON），「生成诊断报告」（p2pcp report）存进「下载/P2P直传」再分享；
  *         诊断数据上报默认开，第一次打开时说明传了什么，底下可以关（p2pcp -upload on|off，记在 settings.json）
+ *
+ * 界面由代码搭建：调色板 ThemePalette、组件 UiKit、弹窗 Dialogs、传输卡片 TransferCard、收发记录 TransferHistory。
+ * 页面状态（好友、本机、记录、卡片模型）与视图分开，切主题时 buildUi() 整页按新调色板重建。
  */
-public class MainActivity extends Activity {
-    // Tokyo Night
-    static final int BG = 0xff1a1b26, CARD = 0xff24283b, FG = 0xffc0caf5, DIM = 0xff565f89,
-            BLUE = 0xff7aa2f7, GREEN = 0xff9ece6a, RED = 0xfff7768e;
+public class MainActivity extends Activity implements TransferCard.Host {
+    static final int HISTORY_PREVIEW = 4;
 
     final Handler ui = new Handler(Looper.getMainLooper());
-    Panel sendPanel, recvPanel;
-    TextView logView, meView, uploadView;
-    LinearLayout friendsBox;
-    final List<String> friends = new ArrayList<>();
+    ThemePalette pal;
+    UiKit k;
+
+    // ---- 页面状态 ----
+    TransferCard sendCard, recvCard;
+    final List<String[]> friends = new ArrayList<>(); // {名字, ID}
+    boolean friendsLoaded;
+    String meName = "", meId = "";
+    Boolean uploadOn;   // null：还没读出来
+    List<TransferHistory.Entry> history = new ArrayList<>();
+    boolean historyExpanded, logsExpanded, reportBusy;
     String pendingFriend; // 选文件之前选好的好友
     volatile Process sendProc;     // 正在跑的 p2pcp send（取消时往它的 stdin 写 cancel）
     volatile boolean sendAborted;  // 还在复制到缓存时就点了取消
-    AlertDialog inviteDlg;
+    Dialog inviteDlg;
+    final List<Dialog> dialogs = new ArrayList<>();
+    final P2p.Lines serviceListener = this::onService;
 
-    /** 一块显示区：标题、状态、进度条、详情。 */
-    class Panel {
-        TextView state, detail, cancel;
-        ProgressBar bar;
-        final boolean recv;
-        boolean justDone; // 刚显示完成：serve 紧接着报的「等待好友发送」不要盖掉它
-        String[] reason;  // 紧跟着 @ERROR 的那条 @REASON：{原因码, 人话, 动作}
-
-        Panel(LinearLayout parent, String title, boolean recv) {
-            this.recv = recv;
-            LinearLayout card = card(parent);
-            LinearLayout head = new LinearLayout(MainActivity.this);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(text(title, 13, DIM, true), new LinearLayout.LayoutParams(0, -2, 1));
-            // 取消：传输进行中才显示（手动取消，lab/p2pcp/cancel.go）
-            cancel = text("取消", 14, RED, false);
-            cancel.setPadding(dp(14), dp(4), dp(14), dp(4));
-            GradientDrawable cb = new GradientDrawable();
-            cb.setStroke(dp(1), RED);
-            cb.setCornerRadius(dp(8));
-            cancel.setBackground(cb);
-            cancel.setVisibility(android.view.View.GONE);
-            cancel.setOnClickListener(v -> onCancel(this));
-            head.addView(cancel);
-            card.addView(head);
-            state = text("—", 16, FG, false);
-            state.setPadding(0, dp(6), 0, dp(8));
-            card.addView(state);
-            bar = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(1000);
-            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
-            card.addView(bar, new LinearLayout.LayoutParams(-1, dp(8)));
-            detail = text("", 13, DIM, false);
-            detail.setPadding(0, dp(6), 0, 0);
-            card.addView(detail);
-        }
-
-        void showCancel(boolean on) {
-            cancel.setVisibility(on ? android.view.View.VISIBLE : android.view.View.GONE);
-        }
-
-        void handle(String line) {
-            String[] f = line.split(" ", 6);
-            switch (f[0]) {
-                case "@STATE":
-                    if (recv && line.startsWith("@STATE 等待好友发送")) showCancel(false);
-                    if (justDone && line.startsWith("@STATE 等待好友发送")) return;
-                    justDone = false;
-                    state.setText(line.substring(7));
-                    state.setTextColor(FG);
-                    break;
-                case "@PROGRESS": { // @PROGRESS dir done total mbps name
-                    if (recv) showCancel(true);
-                    long done = Long.parseLong(f[2]), total = Long.parseLong(f[3]);
-                    bar.setProgress(total > 0 ? (int) (done * 1000 / total) : 0);
-                    detail.setText(String.format("%.1f / %.1f MB　·　%s Mbps", done / 1e6, total / 1e6, f[4]));
-                    break;
-                }
-                case "@DONE": { // @DONE dir bytes secs mbps path[\t存到哪]
-                    String[] tail = f[5].split("\t", 2);
-                    bar.setProgress(1000);
-                    state.setText((f[1].equals("send") ? "已发送 " : "已收到 ") + new File(tail[0]).getName());
-                    state.setTextColor(GREEN);
-                    String d = String.format("%.1f MB，用时 %.1f 秒，平均 %s Mbps", Long.parseLong(f[2]) / 1e6, Double.parseDouble(f[3]), f[4]);
-                    if (tail.length > 1) d += "\n已存到 " + tail[1];
-                    detail.setText(d);
-                    justDone = true;
-                    if (recv) showCancel(false);
-                    break;
-                }
-                case "@CANCELED": { // @CANCELED me|peer 文字
-                    boolean peer = line.startsWith("@CANCELED peer");
-                    state.setText(peer ? "对方取消了" : "已取消");
-                    state.setTextColor(DIM);
-                    detail.setOnClickListener(null);
-                    detail.setText(recv && !peer ? "收了一半的部分已删掉" : peer ? "要的话请对方重新发" : "");
-                    justDone = true; // 别被紧接着的「等待好友发送」盖掉
-                    showCancel(false);
-                    break;
-                }
-                case "@REASON": { // @REASON <码> <人话>。<动作>
-                    String[] r = line.split(" ", 3);
-                    if (r.length < 3) break;
-                    int dot = r[2].indexOf('。');
-                    reason = dot < 0 ? new String[]{r[1], r[2], ""} : new String[]{r[1], r[2].substring(0, dot), r[2].substring(dot + 1)};
-                    break;
-                }
-                case "@ERROR": {
-                    String err = line.length() > 7 ? line.substring(7) : "";
-                    if (recv) showCancel(false);
-                    state.setTextColor(RED);
-                    detail.setOnClickListener(null);
-                    if (reason == null) { // 旧版 p2pcp，或者 App 自己报的错
-                        state.setText("失败：" + err);
-                        break;
-                    }
-                    String[] r = reason;
-                    reason = null;
-                    state.setText("失败：" + r[1]);
-                    detail.setText(r[2] + "\n点这里看详情");
-                    detail.setOnClickListener(v -> new AlertDialog.Builder(MainActivity.this)
-                            .setTitle(r[1])
-                            .setMessage(err + "\n\n原因码 " + r[0] + "\n\n还是不行的话，点下面的「生成诊断报告」发给我。")
-                            .setPositiveButton("知道了", null)
-                            .show());
-                    break;
-                }
-            }
-        }
-    }
-
-    void onCancel(Panel p) {
-        if (!p.recv) {
-            sendAborted = true; // 还在复制的话，复制循环看到它就停
-            p.state.setText("正在取消…");
-            p.state.setTextColor(DIM);
-            Process sp = sendProc;
-            bg(() -> P2p.command(sp, "cancel"));
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("取消接收？")
-                .setMessage("收了一半的部分会删掉，对方要重新发。")
-                .setPositiveButton("取消接收", (d, w) -> {
-                    p.state.setText("正在取消…");
-                    bg(P2PService::cancelRecv);
-                })
-                .setNegativeButton("继续收", null)
-                .show();
-    }
+    // ---- 视图 ----
+    ScrollView scroller;
+    LinearLayout friendsBox, historyBox, logBody;
+    TextView meNameView, meIdView, meStatusView, friendCount, historyCount, historyToggle, historyClear;
+    TextView logCount, logSummary, logView, logChevron, reportBtn;
+    View meStatusDot;
+    LinearLayout meAvatarBox;
+    Switch uploadSwitch;
 
     @Override
     protected void onCreate(Bundle b) {
+        setTheme(ThemePalette.styleRes(this)); // 冷启动样式先就位，不闪屏
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // 发送时熄屏会被冻结
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(28), dp(20), dp(20));
-        root.setBackgroundColor(BG);
-
-        root.addView(text("P2P 直传", 26, BLUE, true));
-        meView = text("本机：…", 13, DIM, false);
-        meView.setPadding(0, dp(4), 0, 0);
-        meView.setOnClickListener(v -> renameMe());
-        root.addView(meView);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(row, lpTop(16));
-        row.addView(button("邀请好友", BLUE, v -> invite()), new LinearLayout.LayoutParams(0, dp(52), 1));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, dp(52), 1);
-        gap.leftMargin = dp(12);
-        row.addView(button("加好友", GREEN, v -> addFriend()), gap);
-
-        LinearLayout fc = card(root);
-        fc.addView(text("好友（点一下选文件发给他，长按改名 / 删除）", 13, DIM, true));
-        friendsBox = new LinearLayout(this);
-        friendsBox.setOrientation(LinearLayout.VERTICAL);
-        fc.addView(friendsBox);
-
-        sendPanel = new Panel(root, "发送", false);
-        sendPanel.state.setText("选一个好友，或在相册里「分享 → P2P 直传」");
-        sendPanel.state.setTextSize(14);
-        recvPanel = new Panel(root, "接收（后台常驻，存到「下载/P2P直传/好友名」）", true);
-        recvPanel.state.setText(P2PService.lastState);
-        // 国产安卓熄屏后会冻结后台 App（vivo 实测：前台服务、电池白名单都挡不住），要用户在系统设置里放行
-        TextView bgTip = text("熄屏后收不到？点这里，在「电池」里打开「允许后台高耗电」（不同手机叫法不同：后台运行、自启动、不限制）", 13, BLUE, false);
-        bgTip.setPadding(0, dp(8), 0, 0);
-        bgTip.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
-        root.addView(bgTip);
-
-        root.addView(text("日志", 12, DIM, true), lpTop(16));
-        logView = text("", 11, DIM, false);
-        logView.setTypeface(Typeface.MONOSPACE);
-        root.addView(logView);
-
-        LinearLayout dc = card(root);
-        dc.addView(text("诊断", 13, DIM, true));
-        TextView report = text("生成诊断报告（打不通、收不到时用：现测一次网络，加上最近的连接记录和日志，好友名、文件名换成代号，可以直接发微信）", 14, BLUE, false);
-        report.setPadding(0, dp(8), 0, dp(8));
-        report.setOnClickListener(v -> makeReport());
-        dc.addView(report);
-        uploadView = text("诊断数据上报：…", 14, FG, false);
-        uploadView.setPadding(0, dp(8), 0, dp(4));
-        uploadView.setOnClickListener(v -> toggleUpload());
-        dc.addView(uploadView);
-        refreshUpload();
-
-        TextView stop = text("停止后台接收并退出", 13, DIM, false);
-        stop.setPadding(0, dp(18), 0, 0);
-        stop.setOnClickListener(v -> {
-            stopService(new Intent(this, P2PService.class));
-            finishAndRemoveTask();
-        });
-        root.addView(stop);
-
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(BG);
-        sv.addView(root);
-        setContentView(sv);
+        sendCard = new TransferCard(false, this, "选一个好友，或在相册里「分享 → P2P 直传」");
+        recvCard = new TransferCard(true, this, P2PService.lastState);
+        for (String l : P2PService.replay()) recvCard.handle(l); // 重开时恢复进度 / 连接方式 / 刚完成
+        buildUi();
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
         }
         askIgnoreBattery();
         uploadNotice();
-        P2PService.listener = this::onService;
-        new Thread(() -> {
+        P2PService.listener = serviceListener;
+        bg(() -> {
             ensureName();
             refreshMe();
             refreshFriends();
+            loadUpload();
+            loadHistory();
             startForegroundService(new Intent(this, P2PService.class)); // 身份有了再起 serve
-        }).start();
+        });
         handleIntent(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         handleIntent(intent);
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        renderMe();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        // 跟随系统时，系统深浅切换要即时换色；强制浅 / 深色时不受影响
+        if (ThemePalette.resolve(this) != pal) buildUi();
+    }
+
+    @Override
     protected void onDestroy() {
-        P2PService.listener = null;
+        if (P2PService.listener == serviceListener) P2PService.listener = null;
+        ui.removeCallbacksAndMessages(null);
+        for (Dialog d : dialogs) if (d.isShowing()) d.dismiss();
+        dialogs.clear();
         super.onDestroy();
     }
 
-    /** 标准安卓的「忽略电池优化」：没有的话熄屏一阵子后系统会断掉后台联网（vivo 等还要另外放行，见 bgTip） */
+    Dialog keep(Dialog d) {
+        dialogs.removeIf(x -> !x.isShowing());
+        dialogs.add(d);
+        return d;
+    }
+
+    /** 标准安卓的「忽略电池优化」：没有的话熄屏一阵子后系统会断掉后台联网（vivo 等还要另外放行，见保活提示） */
     void askIgnoreBattery() {
         PowerManager pm = getSystemService(PowerManager.class);
         if (pm.isIgnoringBatteryOptimizations(getPackageName())) return;
@@ -309,24 +164,462 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 后台服务（serve）的输出：# 开头是日志，其余是机器行 */
+    /** 后台服务（serve）的输出：# 开头是日志（服务已存进环形缓冲），其余是机器行 */
     void onService(String l) {
         post(() -> {
             if (l.startsWith("#")) {
-                appendLog(l.substring(1));
+                renderLogs();
             } else if (l.startsWith("@CRASH ")) {
-                appendLog("后台接收上次崩溃了，现场会放进诊断报告");
+                log("后台接收上次崩溃了，现场会放进诊断报告");
             } else if (l.startsWith("@PAIRED ")) {
                 toast("加上新好友了");
                 if (inviteDlg != null) inviteDlg.dismiss();
                 bg(this::refreshFriends);
             } else {
-                recvPanel.handle(l);
+                recvCard.handle(l);
+                // 服务在转发之前已经写好记录
+                if (l.startsWith("@DONE ") || l.startsWith("@ERROR ") || l.startsWith("@CANCELED ")) bg(this::loadHistory);
             }
+            renderMeStatus();
         });
     }
 
-    // ---------------- 通讯录 ----------------
+    // ================= 界面搭建 =================
+
+    void buildUi() {
+        int y = scroller != null ? scroller.getScrollY() : 0;
+        pal = ThemePalette.resolve(this);
+        k = new UiKit(this, pal);
+
+        LinearLayout root = k.column();
+        root.setPadding(k.dp(16), k.dp(10), k.dp(16), k.dp(28));
+        root.addView(topBar(), k.matchWrap(0));
+        root.addView(meCard(), k.matchWrap(10));
+        root.addView(actions(), k.matchWrap(12));
+
+        root.addView(sectionHead("好友", friendCount = k.badge("", pal.text2, pal.muteSoft), null), k.matchWrap(22));
+        friendsBox = k.card();
+        friendsBox.setPadding(k.dp(6), k.dp(4), k.dp(6), k.dp(4));
+        root.addView(friendsBox, k.matchWrap(8));
+
+        root.addView(sectionHead("传输", null, null), k.matchWrap(22));
+        root.addView(sendCard.build(k), k.matchWrap(8));
+        root.addView(recvCard.build(k), k.matchWrap(10));
+        root.addView(keepAliveTip(), k.matchWrap(10));
+
+        historyClear = k.chip("清空", pal.text3, 0x00000000, 0, v -> clearHistory());
+        root.addView(sectionHead("最近收发", historyCount = k.badge("", pal.text2, pal.muteSoft), historyClear), k.matchWrap(22));
+        LinearLayout hc = k.card();
+        hc.setPadding(k.dp(6), k.dp(4), k.dp(6), k.dp(4));
+        historyBox = k.column();
+        hc.addView(historyBox);
+        historyToggle = k.chip("", pal.accentText, 0x00000000, 0, v -> {
+            historyExpanded = !historyExpanded;
+            renderHistory();
+        });
+        hc.addView(historyToggle, k.matchWrap(0));
+        root.addView(hc, k.matchWrap(8));
+
+        root.addView(sectionHead("诊断与日志", null, null), k.matchWrap(22));
+        root.addView(logsCard(), k.matchWrap(8));
+        root.addView(diagCard(), k.matchWrap(10));
+
+        TextView foot = k.text("P2P 直传 · 点对点直传，文件不经过任何云盘", 11.5f, pal.text3);
+        foot.setGravity(Gravity.CENTER);
+        root.addView(foot, k.matchWrap(22));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.setBackgroundColor(pal.bg);
+        sv.addView(root);
+        scroller = sv;
+        setContentView(sv);
+        ThemePalette.applyWindow(this, pal);
+        if (y > 0) sv.post(() -> sv.scrollTo(0, y));
+
+        renderMe();
+        renderFriends();
+        renderHistory();
+        renderLogs();
+        renderUpload();
+        renderReport();
+    }
+
+    View topBar() {
+        LinearLayout bar = k.row();
+        bar.setMinimumHeight(k.dp(56));
+        bar.addView(k.logo(30));
+        bar.addView(k.bold("P2P 直传", 19, pal.text), k.wrap(10));
+        bar.addView(k.badge(versionName(), pal.text3, pal.muteSoft), k.wrap(8));
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        int m = ThemePalette.mode(this);
+        String icon = m == ThemePalette.MODE_LIGHT ? "☀" : m == ThemePalette.MODE_DARK ? "☾" : "◐";
+        TextView theme = k.chip(icon + "  " + ThemePalette.modeLabel(m), pal.text2, pal.surface, pal.border, v -> {
+            ThemePalette.setMode(this, (ThemePalette.mode(this) + 1) % 3);
+            buildUi();
+        });
+        theme.setMinHeight(k.dp(40));
+        theme.setContentDescription("主题：" + ThemePalette.modeLabel(m) + "，点一下切换");
+        bar.addView(theme);
+        return bar;
+    }
+
+    @SuppressWarnings("deprecation")
+    String versionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null ? "" : "v" + v;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    View meCard() {
+        LinearLayout card = k.row();
+        card.setPadding(k.dp(14), k.dp(12), k.dp(10), k.dp(12));
+        card.setBackground(k.round(pal.surface, 16, pal.border));
+        meAvatarBox = k.row();
+        card.addView(meAvatarBox);
+        LinearLayout txt = k.column();
+        meNameView = k.single(k.bold("", 16, pal.text));
+        txt.addView(meNameView);
+        meIdView = k.single(k.mono("", 11.5f, pal.text3));
+        txt.addView(meIdView);
+        LinearLayout st = k.row();
+        meStatusDot = k.dot(pal.text3, 7);
+        st.addView(meStatusDot);
+        meStatusView = k.single(k.text("", 12, pal.text2));
+        st.addView(meStatusView, k.weight(6));
+        txt.addView(st, k.matchWrap(3));
+        card.addView(txt, k.weight(12));
+        card.addView(k.chip("改名", pal.accentText, pal.accentSoft, 0, v -> renameMe()), k.wrap(8));
+        k.clickable(card, 16, v -> renameMe());
+        return card;
+    }
+
+    View actions() {
+        LinearLayout row = k.row();
+        TextView inv = k.button("邀请好友", UiKit.BTN_PRIMARY, v -> invite());
+        inv.setMinHeight(k.dp(52));
+        TextView add = k.button("加好友", UiKit.BTN_SECONDARY, v -> addFriend());
+        add.setMinHeight(k.dp(52));
+        row.addView(inv, k.weight(0));
+        row.addView(add, k.weight(10));
+        return row;
+    }
+
+    View sectionHead(String title, TextView count, View right) {
+        LinearLayout r = k.row();
+        r.setPadding(k.dp(4), 0, 0, 0);
+        r.addView(k.sectionLabel(title));
+        if (count != null) r.addView(count, k.wrap(8));
+        r.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        if (right != null) r.addView(right);
+        return r;
+    }
+
+    /** 国产安卓熄屏后会冻结后台 App（vivo 实测：前台服务、电池白名单都挡不住），要用户在系统设置里放行 */
+    View keepAliveTip() {
+        LinearLayout tip = k.row();
+        tip.setPadding(k.dp(14), k.dp(12), k.dp(10), k.dp(12));
+        tip.setBackground(k.round(pal.warnSoft, 14, 0));
+        LinearLayout txt = k.column();
+        txt.addView(k.bold("熄屏后收不到？", 14, pal.warn));
+        TextView d = k.text("在系统设置的「电池」里打开「允许后台高耗电」（不同手机叫法不同：后台运行、自启动、不限制）", 12.5f, pal.text2);
+        txt.addView(d, k.matchWrap(2));
+        tip.addView(txt, k.weight(0));
+        tip.addView(k.bold("去设置 ›", 13, pal.warn), k.wrap(10));
+        k.clickable(tip, 14, v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception ignored) {
+            }
+        });
+        return tip;
+    }
+
+    View logsCard() {
+        LinearLayout card = k.card();
+        card.setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(6));
+        LinearLayout head = k.row();
+        head.setMinimumHeight(k.dp(48));
+        head.addView(k.bold("日志", 14.5f, pal.text));
+        logCount = k.badge("", pal.text2, pal.muteSoft);
+        head.addView(logCount, k.wrap(8));
+        logSummary = k.single(k.mono("", 11, pal.text3));
+        head.addView(logSummary, k.weight(10));
+        logChevron = k.bold("", 12.5f, pal.accentText);
+        head.addView(logChevron, k.wrap(8));
+        k.clickable(head, 10, v -> {
+            logsExpanded = !logsExpanded;
+            renderLogs();
+        });
+        card.addView(head);
+
+        logBody = k.column();
+        logView = k.mono("", 10.5f, pal.text2);
+        logView.setTextIsSelectable(true);
+        logView.setLineSpacing(0, 1.2f);
+        logView.setPadding(k.dp(12), k.dp(10), k.dp(12), k.dp(10));
+        logView.setBackground(k.round(pal.dark ? pal.bg : pal.surface2, 12, pal.border));
+        logBody.addView(logView, k.matchWrap(2));
+        LinearLayout btns = k.row();
+        btns.setGravity(Gravity.END);
+        btns.addView(k.chip("复制日志", pal.accentText, pal.accentSoft, 0, v -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("P2P 直传日志", String.join("\n", P2PService.logs())));
+            toast("日志已复制");
+        }));
+        btns.addView(k.chip("清空", pal.text2, pal.muteSoft, 0, v -> {
+            P2PService.clearLogs();
+            renderLogs();
+        }), k.wrap(8));
+        logBody.addView(btns, k.matchWrap(8));
+        card.addView(logBody, new LinearLayout.LayoutParams(-1, -2));
+        return card;
+    }
+
+    View diagCard() {
+        LinearLayout card = k.card();
+        card.setPadding(k.dp(6), k.dp(4), k.dp(6), k.dp(4));
+
+        LinearLayout rep = k.row();
+        rep.setPadding(k.dp(10), k.dp(12), k.dp(10), k.dp(12));
+        LinearLayout rt = k.column();
+        rt.addView(k.bold("生成诊断报告", 14.5f, pal.text));
+        rt.addView(k.text("打不通、收不到时用：现测一次网络，加上最近的连接记录和日志，好友名、文件名换成代号，可以直接发微信", 12.5f, pal.text3), k.matchWrap(2));
+        rep.addView(rt, k.weight(0));
+        reportBtn = k.chip("生成", pal.accentText, pal.accentSoft, 0, v -> makeReport());
+        rep.addView(reportBtn, k.wrap(10));
+        card.addView(rep);
+        card.addView(k.divider());
+
+        LinearLayout up = k.row();
+        up.setPadding(k.dp(10), k.dp(12), k.dp(10), k.dp(12));
+        LinearLayout ut = k.column();
+        ut.addView(k.bold("诊断数据上报", 14.5f, pal.text));
+        ut.addView(k.text("连接结束后把网络类型、是否直连、失败原因发给会合服务器，用来改进打洞；不含文件名、好友名和密钥", 12.5f, pal.text3), k.matchWrap(2));
+        up.addView(ut, k.weight(0));
+        uploadSwitch = new Switch(this);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        uploadSwitch.setThumbTintList(new ColorStateList(states, new int[]{0xffffffff, pal.dark ? pal.text2 : 0xffffffff}));
+        uploadSwitch.setTrackTintList(new ColorStateList(states, new int[]{pal.accent, pal.border2}));
+        uploadSwitch.setMinHeight(k.dp(48));
+        up.addView(uploadSwitch, k.wrap(10));
+        card.addView(up);
+        card.addView(k.divider());
+
+        LinearLayout stop = k.row();
+        stop.setPadding(k.dp(10), k.dp(12), k.dp(10), k.dp(12));
+        stop.setMinimumHeight(k.dp(48));
+        LinearLayout st = k.column();
+        st.addView(k.bold("停止后台接收并退出", 14.5f, pal.bad));
+        st.addView(k.text("退出后好友发来的文件收不到，直到再次打开 P2P 直传", 12.5f, pal.text3), k.matchWrap(2));
+        stop.addView(st, k.weight(0));
+        k.clickable(stop, 12, v -> keep(Dialogs.confirm(this, pal, "停止后台接收并退出？",
+                "退出后好友发来的文件收不到，直到再次打开 P2P 直传。", "停止并退出", true, "再想想", () -> {
+                    stopService(new Intent(this, P2PService.class));
+                    finishAndRemoveTask();
+                })));
+        card.addView(stop);
+        return card;
+    }
+
+    // ================= 渲染 =================
+
+    void renderMe() {
+        if (meNameView == null) return;
+        meAvatarBox.removeAllViews();
+        meAvatarBox.addView(k.avatar(meName.isEmpty() ? "我" : meName, 44));
+        meNameView.setText(meName.isEmpty() ? "本机" : meName);
+        meIdView.setText(meId.isEmpty() ? "正在读取身份…" : "ID " + meId);
+        renderMeStatus();
+    }
+
+    void renderMeStatus() {
+        if (meStatusView == null) return;
+        boolean on = P2PService.instance != null;
+        meStatusView.setText(on ? "后台接收中 · " + P2PService.lastState : "后台接收启动中…");
+        meStatusDot.setBackground(k.round(on ? pal.ok : pal.warn, 99, 0));
+    }
+
+    void renderFriends() {
+        if (friendsBox == null) return;
+        friendsBox.removeAllViews();
+        friendCount.setText(String.valueOf(friends.size()));
+        friendCount.setVisibility(friends.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!friendsLoaded) {
+            TextView t = k.text("正在读取通讯录…", 13.5f, pal.text3);
+            t.setPadding(k.dp(10), k.dp(14), k.dp(10), k.dp(14));
+            friendsBox.addView(t);
+            return;
+        }
+        if (friends.isEmpty()) {
+            LinearLayout e = k.column();
+            e.setGravity(Gravity.CENTER_HORIZONTAL);
+            e.setPadding(k.dp(14), k.dp(18), k.dp(14), k.dp(16));
+            e.addView(k.bold("还没有好友", 15, pal.text));
+            TextView d = k.text("点「邀请好友」把邀请码发给朋友，或者点「加好友」粘贴朋友给你的邀请码。两边加上之后，点好友就能发文件。", 13, pal.text3);
+            d.setGravity(Gravity.CENTER);
+            e.addView(d, k.matchWrap(6));
+            LinearLayout r = k.row();
+            r.setGravity(Gravity.CENTER);
+            r.addView(k.chip("邀请好友", pal.onAccent, pal.accent, 0, v -> invite()));
+            r.addView(k.chip("加好友", pal.text, pal.surface2, pal.border2, v -> addFriend()), k.wrap(8));
+            e.addView(r, k.matchWrap(14));
+            friendsBox.addView(e);
+            return;
+        }
+        for (int i = 0; i < friends.size(); i++) {
+            String[] f = friends.get(i);
+            if (i > 0) {
+                View dv = k.divider();
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dv.getLayoutParams();
+                lp.leftMargin = k.dp(62);
+                lp.rightMargin = k.dp(10);
+                friendsBox.addView(dv, lp);
+            }
+            LinearLayout item = k.row();
+            item.setPadding(k.dp(10), k.dp(8), k.dp(2), k.dp(8));
+            item.setMinimumHeight(k.dp(64));
+            item.addView(k.avatar(f[0], 40));
+            LinearLayout txt = k.column();
+            txt.addView(k.single(k.bold(f[0], 15.5f, pal.text)));
+            txt.addView(k.single(k.mono(f[1], 11.5f, pal.text3)), k.matchWrap(1));
+            item.addView(txt, k.weight(12));
+            TextView send = k.bold("发文件", 12.5f, pal.accentText);
+            send.setPadding(k.dp(10), k.dp(5), k.dp(10), k.dp(5));
+            send.setBackground(k.round(pal.accentSoft, 999, 0));
+            item.addView(send, k.wrap(8));
+            TextView more = k.bold("⋯", 18, pal.text2);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription("「" + f[0] + "」的更多操作");
+            more.setBackground(k.rippleRound(0x00000000, 24, 0));
+            more.setOnClickListener(v -> friendMenu(f[0], f[1]));
+            item.addView(more, new LinearLayout.LayoutParams(k.dp(48), k.dp(48)));
+            item.setBackground(k.rippleRound(0x00000000, 12, 0));
+            item.setOnClickListener(v -> pickFor(f[0]));
+            item.setOnLongClickListener(v -> {
+                friendMenu(f[0], f[1]);
+                return true;
+            });
+            friendsBox.addView(item);
+        }
+    }
+
+    void renderHistory() {
+        if (historyBox == null) return;
+        historyBox.removeAllViews();
+        historyCount.setText(String.valueOf(history.size()));
+        historyCount.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
+        historyClear.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
+        if (history.isEmpty()) {
+            TextView t = k.text("还没有收发记录。发出和收到的文件会出现在这里，包括存到了哪、走的直连还是中继。", 13, pal.text3);
+            t.setPadding(k.dp(10), k.dp(14), k.dp(10), k.dp(14));
+            historyBox.addView(t);
+            historyToggle.setVisibility(View.GONE);
+            return;
+        }
+        int n = historyExpanded ? history.size() : Math.min(HISTORY_PREVIEW, history.size());
+        for (int i = 0; i < n; i++) {
+            if (i > 0) {
+                View dv = k.divider();
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dv.getLayoutParams();
+                lp.leftMargin = k.dp(56);
+                lp.rightMargin = k.dp(10);
+                historyBox.addView(dv, lp);
+            }
+            historyBox.addView(historyRow(history.get(i)));
+        }
+        if (history.size() > HISTORY_PREVIEW) {
+            historyToggle.setVisibility(View.VISIBLE);
+            historyToggle.setText(historyExpanded ? "收起" : "展开全部 " + history.size() + " 条");
+        } else {
+            historyToggle.setVisibility(View.GONE);
+        }
+    }
+
+    View historyRow(TransferHistory.Entry e) {
+        LinearLayout row = k.row();
+        row.setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(10));
+        row.setMinimumHeight(k.dp(60));
+        boolean r = e.recv();
+        TextView icon = k.bold(r ? "↓" : "↑", 15, r ? pal.teal : pal.accentText);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(k.round(r ? pal.tealSoft : pal.accentSoft, 10, 0));
+        row.addView(icon, new LinearLayout.LayoutParams(k.dp(34), k.dp(34)));
+        LinearLayout txt = k.column();
+        txt.addView(k.single(k.bold(e.name.isEmpty() ? "（未知文件）" : e.name, 14.5f, pal.text)));
+        StringBuilder sub = new StringBuilder();
+        if (!e.friend.isEmpty()) sub.append(r ? "来自 " : "发给 ").append(e.friend).append(" · ");
+        if (e.size > 0) sub.append(UiKit.size(e.size)).append(" · ");
+        sub.append(when(e.at));
+        txt.addView(k.single(k.text(sub, 12, pal.text3)), k.matchWrap(2));
+        row.addView(txt, k.weight(12));
+        LinearLayout tags = k.column();
+        tags.setGravity(Gravity.END);
+        int[] sc = statusColors(e.status);
+        tags.addView(k.badge(statusLabel(e.status, r), sc[0], sc[1]));
+        if (!e.link.isEmpty()) {
+            int[] lc = TransferCard.linkColors(pal, e.link);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = k.dp(4);
+            tags.addView(k.badge(TransferCard.linkLabel(e.link), lc[0], lc[1]), lp);
+        }
+        row.addView(tags, k.wrap(8));
+        row.setBackground(k.rippleRound(0x00000000, 12, 0));
+        row.setOnClickListener(v -> historyDetail(e));
+        return row;
+    }
+
+    void renderLogs() {
+        if (logView == null) return;
+        List<String> ls = P2PService.logs();
+        logCount.setText(String.valueOf(ls.size()));
+        logCount.setVisibility(ls.isEmpty() ? View.GONE : View.VISIBLE);
+        logSummary.setText(logsExpanded || ls.isEmpty() ? "" : ls.get(ls.size() - 1));
+        logChevron.setText(logsExpanded ? "收起 ▴" : "展开 ▾");
+        logBody.setVisibility(logsExpanded ? View.VISIBLE : View.GONE);
+        if (logsExpanded) logView.setText(ls.isEmpty() ? "（暂无日志）" : String.join("\n", ls));
+    }
+
+    void renderUpload() {
+        if (uploadSwitch == null) return;
+        uploadSwitch.setOnCheckedChangeListener(null);
+        uploadSwitch.setEnabled(uploadOn != null);
+        uploadSwitch.setChecked(uploadOn == null || uploadOn);
+        uploadSwitch.setOnCheckedChangeListener((b, on) -> setUpload(on));
+    }
+
+    void renderReport() {
+        if (reportBtn == null) return;
+        reportBtn.setText(reportBusy ? "生成中…" : "生成");
+        reportBtn.setEnabled(!reportBusy);
+        reportBtn.setAlpha(reportBusy ? 0.6f : 1f);
+    }
+
+    // ================= 传输卡片回调 =================
+
+    @Override
+    public void onCancel(TransferCard c) {
+        if (!c.recv) {
+            sendAborted = true; // 还在复制的话，复制循环看到它就停
+            c.prep("正在取消…");
+            Process sp = sendProc;
+            bg(() -> P2p.command(sp, "cancel"));
+            return;
+        }
+        keep(Dialogs.confirm(this, pal, "取消接收？", "收了一半的部分会删掉，对方要重新发。", "取消接收", true, "继续收", () -> {
+            c.prep("正在取消…");
+            bg(P2PService::cancelRecv);
+        }));
+    }
+
+    @Override
+    public void onErrorDetail(TransferCard c) {
+        keep(Dialogs.errorDetail(this, pal, c.errTitle, c.errAction, c.errRaw, c.errCode, this::makeReport));
+    }
+
+    // ================= 通讯录 =================
 
     /** 第一次用：设备名默认取系统里的「设备名称」（比型号好认），之后可以点本机名改 */
     void ensureName() {
@@ -342,7 +635,12 @@ public class MainActivity extends Activity {
             if (!l.startsWith("@ID ")) return;
             try {
                 JSONObject o = new JSONObject(l.substring(4));
-                post(() -> meView.setText("本机：" + o.optString("name") + " · ID " + o.optString("id") + "（点这里改名）"));
+                String n = o.optString("name"), id = o.optString("id");
+                post(() -> {
+                    meName = n;
+                    meId = id;
+                    renderMe();
+                });
             } catch (Exception ignored) {
             }
         }, this::log, "id");
@@ -360,33 +658,15 @@ public class MainActivity extends Activity {
         }, this::log, "contacts");
         post(() -> {
             friends.clear();
-            friendsBox.removeAllViews();
-            for (String[] r : rows) {
-                friends.add(r[0]);
-                LinearLayout item = new LinearLayout(this);
-                item.setOrientation(LinearLayout.HORIZONTAL);
-                item.setGravity(Gravity.CENTER_VERTICAL);
-                item.setPadding(0, dp(10), 0, dp(10));
-                TextView name = text(r[0], 17, FG, false);
-                item.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                item.addView(text(r[1], 12, DIM, false));
-                item.setOnClickListener(v -> pickFor(r[0]));
-                item.setOnLongClickListener(v -> {
-                    friendMenu(r[0]);
-                    return true;
-                });
-                friendsBox.addView(item);
-            }
-            if (rows.isEmpty()) {
-                TextView t = text("还没有好友：点「邀请好友」把邀请码发给朋友，或者点「加好友」粘贴朋友给你的邀请码。", 14, FG, false);
-                t.setPadding(0, dp(8), 0, 0);
-                friendsBox.addView(t);
-            }
+            friends.addAll(rows);
+            friendsLoaded = true;
+            renderFriends();
         });
     }
 
     void invite() {
         File png = new File(getCacheDir(), "invite.png");
+        toast("正在生成邀请码…");
         bg(() -> {
             String[] code = {null};
             P2p.run(this, l -> {
@@ -396,147 +676,232 @@ public class MainActivity extends Activity {
                 post(() -> toast("生成邀请码失败，看日志"));
                 return;
             }
-            post(() -> showInvite(code[0], png));
+            Bitmap qr = BitmapFactory.decodeFile(png.getPath());
+            post(() -> showInvite(code[0], qr));
         });
     }
 
-    void showInvite(String code, File png) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(12), dp(20), 0);
-        ImageView img = new ImageView(this);
-        img.setImageBitmap(BitmapFactory.decodeFile(png.getPath()));
-        img.setAdjustViewBounds(true);
-        box.addView(img, new LinearLayout.LayoutParams(-1, -2));
-        TextView t = text("朋友当面就用相机扫码；不在身边就把邀请码发给他，他在 P2P 直传里点「加好友」。24 小时内有效，用一次就作废。\n\n" + code, 13, FG, false);
-        t.setTextIsSelectable(true);
-        t.setPadding(0, dp(10), 0, 0);
-        box.addView(t);
-        inviteDlg = new AlertDialog.Builder(this)
-                .setTitle("邀请好友")
-                .setView(box)
-                .setPositiveButton("复制邀请码", (d, w) -> {
-                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("P2P 直传邀请码", "加我 P2P 直传好友：" + code));
-                    toast("已复制，去微信里粘贴发给朋友");
-                })
-                .setNeutralButton("分享…", (d, w) -> {
-                    Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "加我 P2P 直传好友：" + code);
-                    startActivity(Intent.createChooser(s, "发送邀请码"));
-                })
-                .setNegativeButton("关闭", null)
-                .show();
+    void showInvite(String code, Bitmap qr) {
+        String msg = "加我 P2P 直传好友：" + code;
+        inviteDlg = keep(Dialogs.invite(this, pal, qr, code, () -> {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("P2P 直传邀请码", msg));
+            toast("已复制，去微信里粘贴发给朋友");
+        }, () -> {
+            Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, msg);
+            startActivity(Intent.createChooser(s, "发送邀请码"));
+        }));
     }
 
-    /** 加好友：剪贴板里有邀请码就直接用，没有就让用户粘贴 */
+    /** 加好友：剪贴板里有邀请码就预填，确认后加；没有就让用户粘贴 */
     void addFriend() {
         String clip = "";
-        ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
-        if (c != null && c.getItemCount() > 0 && c.getItemAt(0).getText() != null) clip = c.getItemAt(0).getText().toString();
-        if (clip.contains("p2pcp://join/")) {
-            join(clip);
-            return;
+        try {
+            ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+            if (c != null && c.getItemCount() > 0 && c.getItemAt(0).getText() != null) clip = c.getItemAt(0).getText().toString();
+        } catch (Exception ignored) {
         }
-        EditText in = new EditText(this);
-        in.setHint("p2pcp://join/…");
-        new AlertDialog.Builder(this)
-                .setTitle("粘贴朋友发来的邀请码")
-                .setView(in)
-                .setPositiveButton("加好友", (d, w) -> join(in.getText().toString()))
-                .setNegativeButton("取消", null)
-                .show();
+        keep(Dialogs.addFriend(this, pal, clip.contains("p2pcp://join/") ? clip.trim() : "", this::join));
     }
 
     void join(String text) {
-        sendPanel.state.setText("正在加好友…");
-        sendPanel.state.setTextColor(FG);
+        sendCard.prep("正在加好友…");
         bg(() -> {
-            int rc = P2p.run(this, l -> post(() -> sendPanel.handle(l)), this::log, "join", text);
+            int rc = P2p.run(this, l -> post(() -> sendCard.handle(l)), this::log, "join", text);
             if (rc == 0) {
-                post(() -> toast("加上好友了"));
+                post(() -> {
+                    toast("加上好友了");
+                    sendCard.idle("加上好友了，点好友就能发文件");
+                });
                 refreshFriends();
             }
         });
     }
 
-    void friendMenu(String name) {
-        new AlertDialog.Builder(this)
-                .setTitle(name)
-                .setItems(new String[]{"改名", "删除"}, (d, which) -> {
+    void friendMenu(String name, String id) {
+        LinearLayout head = k.row();
+        head.setPadding(0, 0, 0, k.dp(6));
+        head.addView(k.avatar(name, 44));
+        LinearLayout t = k.column();
+        t.addView(k.single(k.bold(name, 17, pal.text)));
+        t.addView(k.single(k.mono(id, 11.5f, pal.text3)));
+        head.addView(t, k.weight(12));
+        keep(Dialogs.actions(this, pal, head, new String[]{"发文件", "改名", "删除好友"},
+                new int[]{UiKit.BTN_PRIMARY, UiKit.BTN_SECONDARY, UiKit.BTN_DANGER_SOFT}, which -> {
                     if (which == 0) {
-                        ask("给「" + name + "」改名", name, n -> bg(() -> {
+                        pickFor(name);
+                    } else if (which == 1) {
+                        keep(Dialogs.input(this, pal, "给「" + name + "」改名", "只改你这边看到的名字。", name, "保存", n -> bg(() -> {
                             P2p.run(this, l -> {
                             }, this::log, "contacts", "rename", name, n);
                             refreshFriends();
-                        }));
+                        })));
                     } else {
-                        new AlertDialog.Builder(this)
-                                .setMessage("删除好友「" + name + "」？删了之后他发来的文件这边不再接收，要重新加好友才行。")
-                                .setPositiveButton("删除", (d2, w) -> bg(() -> {
+                        keep(Dialogs.confirm(this, pal, "删除好友「" + name + "」？",
+                                "删了之后他发来的文件这边不再接收，要重新加好友才行。", "删除", true, "取消", () -> bg(() -> {
                                     P2p.run(this, l -> {
                                     }, this::log, "contacts", "rm", name);
                                     refreshFriends();
-                                }))
-                                .setNegativeButton("取消", null)
-                                .show();
+                                })));
                     }
-                })
-                .show();
+                }));
     }
 
     void renameMe() {
-        String cur = meView.getText().toString().replaceFirst("^本机：", "").replaceFirst(" · ID.*$", "");
-        ask("本机的名字（好友看到的就是它）", cur, n -> bg(() -> {
+        keep(Dialogs.input(this, pal, "本机名称", "好友看到的就是这个名字。", meName, "保存", n -> bg(() -> {
             P2p.run(this, l -> {
             }, this::log, "id", "-name", n);
             refreshMe();
             toast2("改好了；已经加了的好友那边显示的还是旧名字，他们可以长按改名");
-        }));
+        })));
     }
 
-    // ---------------- 诊断 ----------------
+    // ================= 最近收发 =================
 
-    /** 诊断报告：p2pcp report 写在缓存目录，复制进「下载/P2P直传」（MediaStore 的 Uri 可以直接分享，不用 FileProvider） */
-    void makeReport() {
-        toast("正在生成诊断报告，要现测一次网络，十几秒……");
-        bg(() -> {
-            String[] path = {null};
-            P2p.run(this, l -> {
-                if (l.startsWith("@REPORT ")) path[0] = l.substring(8);
-            }, this::log, "report");
-            if (path[0] == null) {
-                post(() -> toast("生成失败，看日志"));
-                return;
-            }
-            File f = new File(path[0]);
-            Uri u = null;
-            try {
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.Downloads.DISPLAY_NAME, "P2P直传诊断报告-" + f.getName().replaceFirst("^report-", ""));
-                v.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-                v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/P2P直传");
-                u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                try (InputStream is = new java.io.FileInputStream(f); OutputStream os = getContentResolver().openOutputStream(u)) {
-                    byte[] buf = new byte[1 << 16];
-                    int n;
-                    while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
-                }
-            } catch (Exception e) {
-                log("保存诊断报告失败：" + e.getMessage());
-                post(() -> toast("保存诊断报告失败，看日志"));
-                return;
-            }
-            Uri share = u;
-            post(() -> {
-                toast2("诊断报告已存到「下载/P2P直传」");
-                Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, share)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(Intent.createChooser(s, "发送诊断报告"));
-            });
+    /** 后台线程里读 */
+    void loadHistory() {
+        List<TransferHistory.Entry> h = TransferHistory.load(this);
+        post(() -> {
+            history = h;
+            renderHistory();
         });
     }
 
-    /** 上报开关存在 p2pcp 的 settings.json（{"upload": false}），没有这个字段 = 默认开 */
-    boolean uploadOn() {
+    void clearHistory() {
+        keep(Dialogs.confirm(this, pal, "清空最近收发记录？", "只清空这里的记录，已收到的文件不受影响。", "清空", true, "取消", () -> bg(() -> {
+            TransferHistory.clear(this);
+            loadHistory();
+        })));
+    }
+
+    void historyDetail(TransferHistory.Entry e) {
+        boolean r = e.recv();
+        Dialogs.Sheet s = new Dialogs.Sheet(this, pal, e.name.isEmpty() ? "（未知文件）" : e.name);
+        LinearLayout box = s.k.column();
+        detailRow(s.k, box, "方向", r ? "接收" : "发送");
+        if (!e.friend.isEmpty()) detailRow(s.k, box, "好友", e.friend);
+        detailRow(s.k, box, "状态", statusLabel(e.status, r));
+        if (e.size > 0) detailRow(s.k, box, "大小", UiKit.size(e.size));
+        if (e.sec > 0) detailRow(s.k, box, "用时", UiKit.secs(e.sec));
+        if (e.mbps > 0) detailRow(s.k, box, "平均速度", UiKit.speed(e.mbps));
+        if (!e.link.isEmpty()) {
+            String v = TransferCard.compactVia(e.via);
+            detailRow(s.k, box, "连接方式", TransferCard.linkLabel(e.link) + (v.isEmpty() ? "" : "（" + v + "）"));
+        }
+        if (!e.path.isEmpty()) detailRow(s.k, box, "存到", e.path);
+        detailRow(s.k, box, "时间", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date(e.at)));
+        if (!e.reason.isEmpty()) detailRow(s.k, box, "原因码", e.reason);
+        s.view(box, 12);
+        if (!e.detail.isEmpty()) {
+            TextView d = s.k.mono(e.detail, 12, pal.text2);
+            d.setTextIsSelectable(true);
+            d.setPadding(s.k.dp(12), s.k.dp(10), s.k.dp(12), s.k.dp(10));
+            d.setBackground(s.k.round("fail".equals(e.status) ? pal.badSoft : pal.muteSoft, 12, 0));
+            s.view(d, 12);
+        }
+        if ("fail".equals(e.status)) {
+            s.button("知道了", UiKit.BTN_SECONDARY, null);
+            s.button("生成诊断报告", UiKit.BTN_PRIMARY, this::makeReport);
+        } else {
+            s.button("知道了", UiKit.BTN_PRIMARY, null);
+        }
+        keep(s.show());
+    }
+
+    static void detailRow(UiKit k, LinearLayout box, String label, String value) {
+        LinearLayout row = k.row();
+        row.setGravity(Gravity.TOP);
+        TextView l = k.text(label, 13, k.p.text3);
+        row.addView(l, new LinearLayout.LayoutParams(k.dp(72), -2));
+        TextView v = k.text(value, 13.5f, k.p.text);
+        v.setTextIsSelectable(true);
+        row.addView(v, k.weight(8));
+        box.addView(row, k.matchWrap(6));
+    }
+
+    String statusLabel(String st, boolean recv) {
+        switch (st) {
+            case "ok": return recv ? "已收到" : "已发送";
+            case "fail": return "失败";
+            case "canceled": return "已取消";
+            case "peer_canceled": return "对方取消";
+            default: return st;
+        }
+    }
+
+    int[] statusColors(String st) {
+        switch (st) {
+            case "ok": return new int[]{pal.ok, pal.okSoft};
+            case "fail": return new int[]{pal.bad, pal.badSoft};
+            case "canceled":
+            case "peer_canceled": return new int[]{pal.warn, pal.warnSoft};
+            default: return new int[]{pal.text2, pal.muteSoft};
+        }
+    }
+
+    static String when(long at) {
+        long d = System.currentTimeMillis() - at;
+        if (d < 60_000) return "刚刚";
+        if (d < 3600_000) return (d / 60_000) + " 分钟前";
+        SimpleDateFormat day = new SimpleDateFormat("yyyyMMdd", Locale.getDefault());
+        Date then = new Date(at);
+        if (day.format(then).equals(day.format(new Date()))) return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(then);
+        return new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(then);
+    }
+
+    // ================= 诊断 =================
+
+    /** 诊断报告：p2pcp report 写在缓存目录，复制进「下载/P2P直传」（MediaStore 的 Uri 可以直接分享，不用 FileProvider） */
+    void makeReport() {
+        if (reportBusy) return;
+        reportBusy = true;
+        renderReport();
+        toast("正在生成诊断报告，要现测一次网络，十几秒……");
+        bg(() -> {
+            try {
+                String[] path = {null};
+                P2p.run(this, l -> {
+                    if (l.startsWith("@REPORT ")) path[0] = l.substring(8);
+                }, this::log, "report");
+                if (path[0] == null) {
+                    post(() -> toast("生成失败，看日志"));
+                    return;
+                }
+                File f = new File(path[0]);
+                Uri u;
+                try {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, "P2P直传诊断报告-" + f.getName().replaceFirst("^report-", ""));
+                    v.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/P2P直传");
+                    u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    try (InputStream is = new java.io.FileInputStream(f); OutputStream os = getContentResolver().openOutputStream(u)) {
+                        byte[] buf = new byte[1 << 16];
+                        int n;
+                        while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                } catch (Exception e) {
+                    log("保存诊断报告失败：" + e.getMessage());
+                    post(() -> toast("保存诊断报告失败，看日志"));
+                    return;
+                }
+                Uri share = u;
+                post(() -> {
+                    toast2("诊断报告已存到「下载/P2P直传」");
+                    Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, share)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(s, "发送诊断报告"));
+                });
+            } finally {
+                post(() -> {
+                    reportBusy = false;
+                    renderReport();
+                });
+            }
+        });
+    }
+
+    /** 上报开关存在 p2pcp 的 settings.json（{"upload": false}），没有这个字段 = 默认开。后台线程里读 */
+    boolean readUpload() {
         try {
             byte[] b = java.nio.file.Files.readAllBytes(new File(P2p.configDir(this), "settings.json").toPath());
             return new JSONObject(new String(b, java.nio.charset.StandardCharsets.UTF_8)).optBoolean("upload", true);
@@ -545,71 +910,101 @@ public class MainActivity extends Activity {
         }
     }
 
-    void refreshUpload() {
-        boolean on = uploadOn();
-        uploadView.setText("诊断数据上报：" + (on ? "开（点这里关掉）" : "关（点这里打开）"));
-    }
-
-    void toggleUpload() {
-        boolean on = uploadOn();
-        bg(() -> {
-            P2p.run(this, l -> {
-            }, this::log, "id", "-upload", on ? "off" : "on");
-            post(this::refreshUpload);
+    void loadUpload() {
+        boolean on = readUpload();
+        post(() -> {
+            uploadOn = on;
+            renderUpload();
         });
     }
 
-    /** 第一次打开：一句话说清上报了什么（DESIGN 决策 22） */
-    void uploadNotice() {
-        android.content.SharedPreferences sp = getSharedPreferences("p2p", MODE_PRIVATE);
-        if (sp.getBoolean("uploadNotice", false)) return;
-        sp.edit().putBoolean("uploadNotice", true).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("诊断数据上报")
-                .setMessage("每次连接结束后，P2P 直传会把这次连接的结果发给会合服务器，用来改进打洞：两边的网络类型和公网 IP、"
-                        + "有没有直连、用了多久、失败原因。不含文件名、好友名和任何密钥。\n\n可以随时在最下面「诊断」里关掉。")
-                .setPositiveButton("知道了", null)
-                .setNegativeButton("关掉上报", (d, w) -> toggleUpload())
-                .show();
+    void setUpload(boolean on) {
+        uploadOn = null; // 写完重读之前先禁用开关
+        renderUpload();
+        bg(() -> {
+            P2p.run(this, l -> {
+            }, this::log, "id", "-upload", on ? "on" : "off");
+            loadUpload();
+        });
     }
 
-    // ---------------- 发送 ----------------
+    /** 第一次打开：一句话说清上报了什么（DESIGN 决策 22）。键名 uploadNotice 不变，老用户不重复弹 */
+    void uploadNotice() {
+        SharedPreferences sp = getSharedPreferences("p2p", MODE_PRIVATE);
+        if (sp.getBoolean("uploadNotice", false)) return;
+        sp.edit().putBoolean("uploadNotice", true).apply();
+        Dialogs.Sheet s = new Dialogs.Sheet(this, pal, "诊断数据上报");
+        s.message("每次连接结束后，P2P 直传会把这次连接的结果发给会合服务器，用来改进打洞：两边的网络类型和公网 IP、"
+                + "有没有直连、用了多久、失败原因。不含文件名、好友名和任何密钥。\n\n可以随时在下面「诊断与日志」里关掉。");
+        s.button("关掉上报", UiKit.BTN_SECONDARY, () -> setUpload(false));
+        s.button("知道了", UiKit.BTN_PRIMARY, null);
+        keep(s.show());
+    }
+
+    // ================= 发送 =================
 
     void handleIntent(Intent in) {
         if (in == null) return;
         if (Intent.ACTION_VIEW.equals(in.getAction()) && in.getData() != null) { // 相机扫码打开的 p2pcp://join/…
             String code = in.getData().toString();
             in.setAction(null);
-            new AlertDialog.Builder(this)
-                    .setMessage("用这个邀请码加好友？")
-                    .setPositiveButton("加好友", (d, w) -> join(code))
-                    .setNegativeButton("取消", null)
-                    .show();
+            Dialogs.Sheet s = new Dialogs.Sheet(this, pal, "用这个邀请码加好友？");
+            s.message("扫到了一个 P2P 直传邀请码，加上之后两边就能互相发文件。");
+            TextView c = s.k.mono(code, 12, pal.text2);
+            c.setPadding(s.k.dp(12), s.k.dp(10), s.k.dp(12), s.k.dp(10));
+            c.setBackground(s.k.round(pal.dark ? pal.surface : pal.surface2, 12, pal.border));
+            s.view(c, 12);
+            s.button("取消", UiKit.BTN_SECONDARY, null);
+            s.button("加好友", UiKit.BTN_PRIMARY, () -> join(code));
+            keep(s.show());
             return;
         }
         List<Uri> uris = new ArrayList<>();
         if (Intent.ACTION_SEND.equals(in.getAction())) {
-            Uri u = in.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+            Uri u = streamExtra(in);
             if (u != null) uris.add(u);
         } else if (Intent.ACTION_SEND_MULTIPLE.equals(in.getAction())) {
-            ArrayList<Uri> l = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
-            if (l != null) uris.addAll(l);
+            uris.addAll(streamListExtra(in));
         }
         in.setAction(null); // 转屏重建时别再发一遍
         if (!uris.isEmpty()) bg(() -> {
             refreshFriends(); // 分享直接拉起 App 时好友列表可能还没读出来
-            post(() -> chooseFriend(f -> sendUris(uris, f)));
+            post(() -> chooseFriend(uris.size(), f -> sendUris(uris, f)));
         });
     }
 
-    void chooseFriend(Consumer<String> then) {
-        if (friends.isEmpty()) {
-            toast("先加好友");
-        } else if (friends.size() == 1) {
-            then.accept(friends.get(0));
+    /** API 33 才有带 Class 的 getParcelableExtra；29–32 回退旧签名 */
+    @SuppressWarnings("deprecation")
+    static Uri streamExtra(Intent in) {
+        if (Build.VERSION.SDK_INT >= 33) return in.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+        Parcelable p = in.getParcelableExtra(Intent.EXTRA_STREAM);
+        return p instanceof Uri ? (Uri) p : null;
+    }
+
+    @SuppressWarnings("deprecation")
+    static List<Uri> streamListExtra(Intent in) {
+        List<Uri> out = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            ArrayList<Uri> l = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
+            if (l != null) out.addAll(l);
         } else {
-            String[] names = friends.toArray(new String[0]);
-            new AlertDialog.Builder(this).setTitle("发给谁").setItems(names, (d, w) -> then.accept(names[w])).show();
+            ArrayList<Parcelable> l = in.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (l != null) for (Parcelable p : l) if (p instanceof Uri) out.add((Uri) p);
+        }
+        return out;
+    }
+
+    void chooseFriend(int count, Consumer<String> then) {
+        if (friends.isEmpty()) {
+            Dialogs.Sheet s = new Dialogs.Sheet(this, pal, "先加好友");
+            s.message("还没有好友，文件没地方发。先邀请朋友，或者粘贴朋友给你的邀请码。");
+            s.button("加好友", UiKit.BTN_SECONDARY, this::addFriend);
+            s.button("邀请好友", UiKit.BTN_PRIMARY, this::invite);
+            keep(s.show());
+        } else if (friends.size() == 1) {
+            then.accept(friends.get(0)[0]);
+        } else {
+            keep(Dialogs.chooseFriend(this, pal, "发给谁", "共 " + count + " 个文件", friends, then));
         }
     }
 
@@ -636,7 +1031,7 @@ public class MainActivity extends Activity {
 
     void sendUris(List<Uri> uris, String friend) {
         sendAborted = false;
-        sendPanel.showCancel(true);
+        sendCard.showCancel(true);
         bg(() -> {
             File outbox = new File(getCacheDir(), "outbox");
             outbox.mkdirs();
@@ -647,19 +1042,14 @@ public class MainActivity extends Activity {
             for (Uri u : uris) {
                 if (sendAborted) break;
                 String name = displayName(u);
-                post(() -> {
-                    sendPanel.state.setText("准备 " + name + "（发给 " + friend + "）");
-                    sendPanel.state.setTextColor(FG);
-                    sendPanel.bar.setProgress(0);
-                    sendPanel.detail.setText("");
-                });
+                post(() -> sendCard.prep("准备 " + name + "（发给 " + friend + "）"));
                 File tmp = new File(outbox, name);
                 try (InputStream is = getContentResolver().openInputStream(u); OutputStream os = new FileOutputStream(tmp)) {
                     byte[] buf = new byte[1 << 20];
                     int n;
                     while (!sendAborted && (n = is.read(buf)) > 0) os.write(buf, 0, n);
                 } catch (Exception e) {
-                    post(() -> sendPanel.handle("@ERROR 读取文件失败：" + e.getMessage()));
+                    post(() -> sendCard.handle("@ERROR 读取文件失败：" + e.getMessage()));
                     continue;
                 }
                 if (sendAborted) {
@@ -670,47 +1060,33 @@ public class MainActivity extends Activity {
                 args.add(tmp.getAbsolutePath());
             }
             if (sendAborted) {
-                post(() -> sendPanel.handle("@CANCELED me 已取消"));
+                post(() -> sendCard.handle("@CANCELED me 已取消"));
             } else if (!tmps.isEmpty()) {
-                P2p.run(this, l -> post(() -> sendPanel.handle(l)), this::log, p -> {
+                TransferHistory.Tracker tr = new TransferHistory.Tracker("send");
+                tr.friend = friend;
+                P2p.run(this, l -> {
+                    TransferHistory.Entry e = tr.feed(l);
+                    if (e != null) {
+                        TransferHistory.add(this, e);
+                        loadHistory();
+                    }
+                    post(() -> sendCard.handle(l));
+                }, this::log, p -> {
                     sendProc = p;
                     if (sendAborted) P2p.command(p, "cancel"); // 进程刚起来时点的取消
                 }, args.toArray(new String[0]));
                 sendProc = null;
             }
             for (File f : tmps) f.delete();
-            post(() -> sendPanel.showCancel(false));
+            post(() -> sendCard.showCancel(false));
         });
     }
 
-    // ---------------- 小工具 ----------------
+    // ================= 小工具 =================
 
     void log(String l) {
-        post(() -> appendLog(l));
-    }
-
-    void appendLog(String l) {
-        // 日志行形如 "08:36:33.859654 [0] 打通 ..."，去掉微秒；只留最后 14 行
-        String s = l.length() > 16 && l.charAt(8) == '.' ? l.substring(0, 8) + l.substring(15) : l;
-        String[] lines = (logView.getText() + s + "\n").split("\n");
-        StringBuilder sb = new StringBuilder();
-        for (int i = Math.max(0, lines.length - 14); i < lines.length; i++) sb.append(lines[i]).append('\n');
-        logView.setText(sb);
-    }
-
-    void ask(String title, String init, Consumer<String> then) {
-        EditText in = new EditText(this);
-        in.setText(init);
-        in.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(in)
-                .setPositiveButton("确定", (d, w) -> {
-                    String v = in.getText().toString().trim();
-                    if (!v.isEmpty()) then.accept(v);
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        P2PService.appendLog(l);
+        post(this::renderLogs);
     }
 
     String displayName(Uri u) {
@@ -735,50 +1111,5 @@ public class MainActivity extends Activity {
 
     void toast2(String s) {
         post(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show());
-    }
-
-    LinearLayout card(LinearLayout parent) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(14), dp(18), dp(14));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(CARD);
-        bg.setCornerRadius(dp(14));
-        card.setBackground(bg);
-        parent.addView(card, lpTop(14));
-        return card;
-    }
-
-    Button button(String s, int color, android.view.View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setTextSize(16);
-        b.setTextColor(BG);
-        b.setAllCaps(false);
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(14));
-        b.setBackground(d);
-        b.setOnClickListener(l);
-        return b;
-    }
-
-    TextView text(String s, int sp, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
-    }
-
-    LinearLayout.LayoutParams lpTop(int top) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(top);
-        return lp;
-    }
-
-    int dp(int v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

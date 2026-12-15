@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive Icon 前景：appicon.svg 的图形（节点 + 穿墙箭头 + 被打洞的墙）。
+  画布 108dp，可见区 72dp 对应 SVG 的 256 单位：缩放 72/256 = 0.28125，平移 (108-72)/2 = 18。
+  图形离中心最远约 94 单位 ≈ 26.4dp，在 66dp 安全圆（半径 33dp）内，任何厂商蒙版都裁不到。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.28125"
+        android:scaleY="0.28125"
+        android:translateX="18"
+        android:translateY="18">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.4"
+            android:pathData="M134,36 A13,13 0 0,1 147,49 V85 A13,13 0 0,1 121,85 V49 A13,13 0 0,1 134,36 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillAlpha="0.4"
+            android:pathData="M134,158 A13,13 0 0,1 147,171 V207 A13,13 0 0,1 121,207 V171 A13,13 0 0,1 134,158 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M45,128 A25,25 0 1,0 95,128 A25,25 0 1,0 45,128 Z" />
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="27"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M70,128 H192 M158,92 L195,128 L158,164" />
+    </group>
+</vector>

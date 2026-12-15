@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  启动窗口样式：windowBackground / 系统栏颜色与界面底色一致，冷启动不闪黑屏 / 白屏。
+  AppTheme 跟随系统深浅（values-night 里覆盖成深色）；用户在 App 里强制浅色 / 深色时，
+  MainActivity 在 super.onCreate 之前 setTheme(AppTheme.Light / AppTheme.Dark)。
+-->
+<resources>
+    <style name="AppTheme.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/p2p_light_bg</item>
+        <item name="android:colorBackground">@color/p2p_light_bg</item>
+        <item name="android:statusBarColor">@color/p2p_light_bg</item>
+        <item name="android:navigationBarColor">@color/p2p_light_bg</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorPrimary">@color/p2p_light_accent</item>
+        <item name="android:colorAccent">@color/p2p_light_accent</item>
+        <item name="android:colorControlActivated">@color/p2p_light_accent</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="AppTheme.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/p2p_dark_bg</item>
+        <item name="android:colorBackground">@color/p2p_dark_bg</item>
+        <item name="android:statusBarColor">@color/p2p_dark_bg</item>
+        <item name="android:navigationBarColor">@color/p2p_dark_bg</item>
+        <item name="android:navigationBarDividerColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorPrimary">@color/p2p_dark_accent</item>
+        <item name="android:colorAccent">@color/p2p_dark_accent</item>
+        <item name="android:colorControlActivated">@color/p2p_dark_accent</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <!-- 跟随系统：白天用浅色 -->
+    <style name="AppTheme" parent="AppTheme.Light" />
+</resources>

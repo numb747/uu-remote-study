@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统深色模式下的启动样式：跟随系统时用深色底，冷启动不闪白 -->
+<resources>
+    <style name="AppTheme" parent="AppTheme.Dark" />
+</resources>

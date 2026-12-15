@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  状态栏通知小图标：24dp 纯白单色（系统只取 alpha 着色）。
+  同 appicon.svg 的图形去掉底板，缩放 0.12、平移 -3.36，四周约 1dp 留白。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.12"
+        android:scaleY="0.12"
+        android:translateX="-3.36"
+        android:translateY="-3.36">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0.55"
+            android:pathData="M134,36 A13,13 0 0,1 147,49 V85 A13,13 0 0,1 121,85 V49 A13,13 0 0,1 134,36 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillAlpha="0.55"
+            android:pathData="M134,158 A13,13 0 0,1 147,171 V207 A13,13 0 0,1 121,207 V171 A13,13 0 0,1 134,158 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M45,128 A25,25 0 1,0 95,128 A25,25 0 1,0 45,128 Z" />
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="27"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M70,128 H192 M158,92 L195,128 L158,164" />
+    </group>
+</vector>
